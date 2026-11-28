@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.1.1] - 2026-11-28
+
+### Fixed
+
+- **Native MCP `UiTree` Wire Protocol (`Status line failed · /statusline`)**: Aligned `src/render/surfaces/mcp-uitree.ts` and `src/render/surfaces/mcp-uitree-caps.ts` with Codex CLI `0.172+` `ui_tree.rs` / `statusline.d.ts` `#[serde(deny_unknown_fields)]` schema (`props` + `children` with bare string leaves, valid `status-metadata` color replacing invalid `"dim"`, v2 `col.props.gap` & `badge.props.color` / `children: [string]`, bare string fallback, and exact Codex decode cap accounting across node count, depth `<= 16` from root `0`, cumulative `<= 16 KiB` leaf text, and `http(s)` link sanitization).
+- **MCP `StatuslineState` Object Fields & Default Service Tier**: Fixed `src/mcp/state-codec.ts` to decode object-shaped `thread.approval.policy` and `thread.permissions.display_name` with boundary sanitization, and updated `src/domain/view-model.ts` to suppress default `service_tier: "normal"` while normalizing `"fast"` to `Fast`.
+- **Read-Only SQLite `threads` Discovery (`codex-cli 0.172.0`)**: Updated `src/collectors/session-resolver.ts` to query `COALESCE(recency_at, updated_at)` with epoch-second normalization, exclude archived rows via `archived_at IS NULL`, and filter subagents (`source`, `thread_source`, `agent_path`, `attached_thread_parent_id`) in SQL before `LIMIT 40`.
+- **ANSI `mcps` Line Mounted Symbol**: Changed mounted MCP server prefix in `src/render/lines/mcps.ts` from `·` to `○` so it no longer collides with the ` · ` item separator.
+- **Contract Tests & Docs**: Added strict `serde(deny_unknown_fields)` `UiTree` wire validator (`tests/lib/codex-uitree-validator.ts`, `tests/mcp-uitree-contract.test.ts`), unit tests for `state-codec` and SQLite `session-resolver`, refreshed `assets/preview.svg`, and updated `docs/host-contracts.md` and `RELEASING.md`.
+
 ## [v0.1.0] - 2026-11-28
 
 ### Highlights
