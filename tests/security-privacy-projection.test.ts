@@ -145,6 +145,8 @@ void describe('security: T-03 privacy projection across rollout, hook-ingest, ca
         CODEX_HOME: codexHome,
         XDG_CONFIG_HOME: xdgConfig,
         XDG_CACHE_HOME: xdgCache,
+        APPDATA: xdgConfig,
+        LOCALAPPDATA: xdgCache,
       };
 
       // 1. Run hook-ingest with canary in tool_input / tool_response / prompt / last_assistant_message.
@@ -291,7 +293,15 @@ void describe('security: T-03 privacy projection across rollout, hook-ingest, ca
 
       // 2. Sparse configure --set costCurrency=cny preserves entry-specific defaultPreset ('supplement' vs 'full').
       const ctx = createRuntimeContext({
-        env: { HOME: base, CODEX_HOME: codexHome, XDG_CONFIG_HOME: xdgConfig, XDG_CACHE_HOME: xdgCache },
+        env: {
+          HOME: base,
+          USERPROFILE: base,
+          CODEX_HOME: codexHome,
+          XDG_CONFIG_HOME: xdgConfig,
+          XDG_CACHE_HOME: xdgCache,
+          APPDATA: xdgConfig,
+          LOCALAPPDATA: xdgCache,
+        },
         homedir: base,
         cwd: base,
         stdout: { write: () => true },

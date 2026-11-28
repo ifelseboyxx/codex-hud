@@ -20,6 +20,8 @@ function makeIsolatedCtx(base: string) {
       CODEX_HOME: codexHome,
       XDG_CONFIG_HOME: xdgConfig,
       XDG_CACHE_HOME: xdgCache,
+      APPDATA: xdgConfig,
+      LOCALAPPDATA: xdgCache,
     },
     homedir: base,
     cwd: base,
@@ -173,9 +175,12 @@ void describe('security: hooks.json append-only wiring, ownership check, and byt
       const badCtx = createRuntimeContext({
         env: {
           HOME: base,
+          USERPROFILE: base,
           CODEX_HOME: overlapCodex,
           XDG_CONFIG_HOME: overlapCodex,
           XDG_CACHE_HOME: overlapCodex,
+          APPDATA: overlapCodex,
+          LOCALAPPDATA: overlapCodex,
         },
         homedir: base,
         cwd: base,

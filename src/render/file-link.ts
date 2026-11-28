@@ -83,7 +83,8 @@ function resolveCandidateInsideWorkspace(rawPath: string, workspace: string | un
   const resolvedWs = path.resolve(workspace);
   const isAbs = path.isAbsolute(rawPath) || WINDOWS_DRIVE_RE.test(rawPath);
   const candidate = isAbs ? path.resolve(rawPath) : path.resolve(resolvedWs, rawPath);
-  return isSameOrDescendantPath(resolvedWs, candidate) ? candidate : null;
+  const inferredPlatform = path.sep === '\\' || WINDOWS_DRIVE_RE.test(resolvedWs) ? 'win32' : 'posix';
+  return isSameOrDescendantPath(resolvedWs, candidate, inferredPlatform) ? candidate : null;
 }
 
 function tryResolvePositionedTarget(

@@ -73,10 +73,8 @@ void describe('security: terminal ANSI, tmux format injection, OSC 8 file links,
     const outside = mkdtempSync(path.join(os.tmpdir(), 'codex-hud-out-'));
     try {
       const normalFile = path.join(ws, 'app.ts');
-      const colonFile = path.join(ws, 'foo:12');
       const secretFile = path.join(outside, 'secret.txt');
       writeFileSync(normalFile, 'export const a = 1;\n');
-      writeFileSync(colonFile, 'literal colon\n');
       writeFileSync(secretFile, 'top-secret\n');
 
       const checker = createWorkspaceRegularFileChecker(ws);
@@ -84,8 +82,12 @@ void describe('security: terminal ANSI, tmux format injection, OSC 8 file links,
       // Positive controls.
       const normalUri = resolveMarkdownFileTargetLink('app.ts:10:2', ws, checker);
       assert.ok(normalUri !== null && normalUri.startsWith('file:///') && normalUri.endsWith('#L10C2'));
-      const colonUri = resolveMarkdownFileTargetLink('foo:12', ws, checker);
-      assert.ok(colonUri !== null && colonUri.includes('foo%3A12') && !colonUri.includes('#L12'));
+      if (process.platform !== 'win32') {
+        const colonFile = path.join(ws, 'foo:12');
+        writeFileSync(colonFile, 'literal colon\n');
+        const colonUri = resolveMarkdownFileTargetLink('foo:12', ws, checker);
+        assert.ok(colonUri !== null && colonUri.includes('foo%3A12') && !colonUri.includes('#L12'));
+      }
 
       // Blocked vectors.
       assert.equal(toSafeLocalFileUri('\\\\evil\\share\\a.txt'), null);
