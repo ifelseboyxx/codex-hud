@@ -13,7 +13,8 @@ import { renderTmuxBar } from '../src/render/surfaces/tmux-bar.ts';
 
 function flattenUiTreeText(node: UiTreeNode | null): string {
   if (node === null) return '';
-  if (node.type === 'text' || node.type === 'link' || node.type === 'badge') return node.text;
+  if (typeof node === 'string') return node;
+  if (node.type === 'badge') return node.children[0];
   return node.children.map((c) => flattenUiTreeText(c)).join(' ');
 }
 
@@ -31,6 +32,9 @@ void describe('PARITY-01: all 5 surfaces render identical numeric metrics from o
     const s3Text = renderTmuxBar(vm);
     const s4Text = stripAnsi(renderInspectorFrame(vm));
     const s5 = renderMarkdownSnapshot(vm);
+
+    // Mounted MCP entries must not produce duplicate middle-dot separators ("· ·").
+    assert.equal(s2Text.includes('· ·'), false, `duplicate middle-dot in ANSI bar:\n${s2Text}`);
 
     const requiredNeedles = ['gpt-5.3-codex', '34%', '162k/475k', '5h 76%', '7d 52%', '98%', '2.5s', '52.4', '$0.42'];
 

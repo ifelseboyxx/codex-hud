@@ -16,8 +16,10 @@ import {
   enforceUiTreeCaps,
   measureUiTree,
   renderMcpUiTree,
+  UITREE_MAX_DEPTH,
   UITREE_MAX_JSON_BYTES,
   UITREE_MAX_NODES,
+  UITREE_MAX_TEXT_BYTES,
   type UiTreeNode,
 } from '../src/render/surfaces/mcp-uitree.ts';
 import { renderTmuxBar } from '../src/render/surfaces/tmux-bar.ts';
@@ -107,44 +109,101 @@ void describe('security: terminal ANSI, tmux format injection, OSC 8 file links,
     }
   });
 
-  void it('enforces UiTree 256-node, 64KiB, http(s)-only link, and >=0.174.0 v2 gating', () => {
+  void it('enforces UiTree 256-node, 16KiB-text, 64KiB-json, http(s)-only link, and >=0.174.0 v2 gating', () => {
     const base = createPreviewSessionState();
     const eff = resolveEffectiveConfig(createDefaultHudConfig('full'));
 
-    // 0.172.0 must emit baseline row (no col/badge).
+    // 0.172.0 must emit baseline row (no col/badge) with props + children.
     const tree172 = renderMcpUiTree(
       buildSnapshotViewModel({ ...base, cliVersion: '0.172.0' }, eff, PREVIEW_FIXTURE_NOW_MS),
     );
-    assert.ok(tree172 !== null && tree172.type === 'row');
+    assert.ok(tree172 !== null && typeof tree172 !== 'string' && tree172.type === 'row');
+    assert.equal(tree172.props.gap, 1);
 
-    // 0.174.0 unlocks v2 col layout.
+    // 0.174.0 unlocks v2 col + badge layout using props.color and children:[string].
     const tree174 = renderMcpUiTree(
       buildSnapshotViewModel({ ...base, cliVersion: '0.174.0' }, eff, PREVIEW_FIXTURE_NOW_MS),
     );
-    assert.ok(tree174 !== null && tree174.type === 'col');
+    assert.ok(tree174 !== null && typeof tree174 !== 'string' && tree174.type === 'col');
+    assert.equal(tree174.props.gap, 0);
 
-    // Oversized node tree and file:/// link are sanitized within hard caps.
+    // Oversized node tree, cumulative >16KiB leaf text, and file:/// link are sanitized within hard caps.
     const hugeTree: UiTreeNode = {
       type: 'row',
+      props: { gap: 1, wrap: 'wrap' },
       children: [
-        { type: 'link', text: 'bad', href: 'file:///etc/passwd' },
-        ...Array.from({ length: 400 }, (_, idx): UiTreeNode => ({ type: 'text', text: `node-${idx}` })),
+        { type: 'link', props: { href: 'file:///etc/passwd' }, children: ['bad'] },
+        ...Array.from({ length: 400 }, (_, idx): UiTreeNode => ({
+          type: 'text',
+          children: [`node-${idx}-${'x'.repeat(200)}`],
+        })),
       ],
     };
     const capped = enforceUiTreeCaps(hugeTree);
     assert.ok(capped !== null);
     const stats = measureUiTree(capped);
     assert.ok(stats.nodes <= UITREE_MAX_NODES);
+    assert.ok(stats.maxDepth <= UITREE_MAX_DEPTH);
+    assert.ok(stats.textBytes <= UITREE_MAX_TEXT_BYTES);
     assert.ok(stats.jsonBytes <= UITREE_MAX_JSON_BYTES);
     assert.equal(JSON.stringify(capped).includes('file:///'), false);
 
-    // Invalid http(s) URL with whitespace/control chars downgrades to plain text.
+    // Positive control: safe https link survives with sanitized title.
+    const validLinkTree = enforceUiTreeCaps({
+      type: 'row',
+      props: { gap: -0 },
+      children: [
+        {
+          type: 'link',
+          props: { href: 'https://example.com/docs', title: 'Docs\x1b[31m' },
+          children: ['Read docs'],
+        },
+      ],
+    });
+    assert.ok(validLinkTree !== null && typeof validLinkTree !== 'string' && validLinkTree.type === 'row');
+    assert.equal(Object.is(validLinkTree.props.gap, 0), true);
+    const okLink = validLinkTree.children[0];
+    assert.ok(okLink !== null && okLink !== undefined && typeof okLink !== 'string' && okLink.type === 'link');
+    assert.equal(okLink.props.href, 'https://example.com/docs');
+    assert.equal(okLink.props.title, 'Docs');
+
+    // Invalid http(s) URLs (control/whitespace, bidi \u200e, >8KiB) downgrade to plain text elements.
     const badHttp = enforceUiTreeCaps({
       type: 'row',
-      children: [{ type: 'link', text: 'click', href: 'https://evil.example/\ninjected' }],
+      props: { gap: -5 },
+      children: [
+        { type: 'link', props: { href: 'https://evil.example/\ninjected' }, children: ['click'] },
+        { type: 'link', props: { href: 'https://evil.example/\u200espoof' }, children: ['bidi'] },
+        { type: 'link', props: { href: `https://evil.example/${'a'.repeat(8500)}` }, children: ['long'] },
+      ],
     });
-    assert.ok(badHttp !== null && badHttp.type === 'row');
-    assert.equal(badHttp.children[0]?.type, 'text');
+    assert.ok(badHttp !== null && typeof badHttp !== 'string' && badHttp.type === 'row');
+    assert.equal(badHttp.props.gap, 0);
+    for (const child of badHttp.children) {
+      assert.ok(child !== null && typeof child !== 'string' && child.type === 'text');
+    }
+
+    // Badge depth boundary: allowed at depth 15 (label at 16), dropped at depth 16 (label would be 17).
+    let deep15: UiTreeNode = { type: 'badge', props: { color: 'info' }, children: ['ok'] };
+    for (let i = 0; i < 15; i += 1) deep15 = { type: 'row', props: { gap: 0 }, children: [deep15] };
+    const capped15 = enforceUiTreeCaps(deep15);
+    assert.ok(capped15 !== null && measureUiTree(capped15).maxDepth === 16);
+
+    const deep16: UiTreeNode = { type: 'row', props: { gap: 0 }, children: [deep15] };
+    assert.equal(enforceUiTreeCaps(deep16), null);
+
+    // Exhausted 16KiB text budget drops subsequent non-empty nodes instead of emitting empty string leaves.
+    const textExhaust = enforceUiTreeCaps({
+      type: 'row',
+      props: { gap: 1 },
+      children: [
+        { type: 'text', children: ['a'.repeat(UITREE_MAX_TEXT_BYTES)] },
+        { type: 'badge', props: { color: 'warning' }, children: ['dropped'] },
+      ],
+    });
+    assert.ok(textExhaust !== null && typeof textExhaust !== 'string' && textExhaust.type === 'row');
+    assert.equal(textExhaust.children.length, 1);
+    assert.equal(measureUiTree(textExhaust).textBytes, UITREE_MAX_TEXT_BYTES);
   });
 
   void it('escapes Markdown links/HTML/backticks, strips non-SGR CSI in truncateToWidth, and guards wrapOsc8Link', () => {

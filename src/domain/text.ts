@@ -28,6 +28,13 @@ function isBidiOrSpoofControl(code: number): boolean {
   );
 }
 
+export function hasBidiOrSpoofControl(text: string): boolean {
+  for (let i = 0; i < text.length; i += 1) {
+    if (isBidiOrSpoofControl(text.charCodeAt(i))) return true;
+  }
+  return false;
+}
+
 export function hasC0C1ControlChars(text: string): boolean {
   for (let i = 0; i < text.length; i += 1) {
     const code = text.charCodeAt(i);

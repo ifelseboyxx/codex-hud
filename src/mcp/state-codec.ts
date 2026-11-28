@@ -82,6 +82,30 @@ function parseHostCost(raw: unknown): RawCostMetrics | null {
   return { totalCostUsd, totalCredits };
 }
 
+function sanitizePolicyLabel(raw: string | undefined): string | null {
+  if (raw === undefined) return null;
+  const clean = truncatePlainChars(raw, 24);
+  return clean.length > 0 ? clean : null;
+}
+
+function parseApprovalPolicy(raw: unknown): string | null {
+  const direct = nonEmptyStr(raw);
+  if (direct !== undefined) return sanitizePolicyLabel(direct);
+  if (isPlainObject(raw)) {
+    return sanitizePolicyLabel(nonEmptyStr(raw.policy));
+  }
+  return null;
+}
+
+function parsePermissionsPolicy(raw: unknown): string | null {
+  const direct = nonEmptyStr(raw);
+  if (direct !== undefined) return sanitizePolicyLabel(direct);
+  if (isPlainObject(raw)) {
+    return sanitizePolicyLabel(nonEmptyStr(raw.display_name) ?? nonEmptyStr(raw.type));
+  }
+  return null;
+}
+
 export function decodeStatuslineState(rawMeta: unknown, nowMs: number): SessionState | null {
   if (!isPlainObject(rawMeta)) return null;
   const rawState = rawMeta[STATUSLINE_META_KEY];
@@ -136,8 +160,8 @@ export function decodeStatuslineState(rawMeta: unknown, nowMs: number): SessionS
     model: model !== null ? truncatePlainChars(model, 48) : null,
     reasoningEffort: reasoningEffort !== null ? truncatePlainChars(reasoningEffort, 16) : null,
     serviceTier: serviceTier !== null ? truncatePlainChars(serviceTier, 20) : null,
-    approvalPolicy: nonEmptyStr(thread.approval) ?? null,
-    sandboxPolicy: nonEmptyStr(thread.permissions) ?? null,
+    approvalPolicy: parseApprovalPolicy(thread.approval),
+    sandboxPolicy: parsePermissionsPolicy(thread.permissions),
     context: {
       usedTokens,
       effectiveWindow,

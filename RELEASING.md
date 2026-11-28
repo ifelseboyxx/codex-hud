@@ -20,7 +20,7 @@ This runbook documents the release invariants, `plugin-dist` branch publication 
    pnpm verify
    pnpm preview:svg
    ```
-2. Bump versions consistently across `package.json`, `.codex-plugin/plugin.json`, `src/cli-entry.ts`, and `src/mcp/statusline-server.ts`, and finalize the `## [vX.Y.Z]` section in `CHANGELOG.md`.
+2. Bump versions consistently across `package.json`, `.codex-plugin/plugin.json`, and `src/domain/guards.ts` (`CODEX_HUD_VERSION`), and finalize the `## [vX.Y.Z]` section in `CHANGELOG.md`.
 3. Validate release metadata locally:
    ```bash
    pnpm release verify-tag vX.Y.Z

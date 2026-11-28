@@ -77,10 +77,11 @@ function extractCwdBasename(cwd: string | null): string | null {
 function normalizeServiceTier(raw: string | null): string | null {
   if (raw === null) return null;
   const clean = sanitizeTerminalLabel(raw);
-  if (clean.length === 0 || clean.toLowerCase() === 'default' || clean.toLowerCase() === 'standard') {
+  const low = clean.toLowerCase();
+  if (clean.length === 0 || low === 'default' || low === 'standard' || low === 'normal') {
     return null;
   }
-  if (clean.toLowerCase() === 'priority') return 'Fast';
+  if (low === 'priority' || low === 'fast') return 'Fast';
   return truncatePlainChars(clean, 20);
 }
 

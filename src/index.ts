@@ -96,16 +96,22 @@ export {
 export { createPreviewSessionState, PREVIEW_FIXTURE_NOW_MS } from './render/preview-fixture.ts';
 export { renderAnsiBar, type AnsiBarRenderOptions } from './render/surfaces/ansi-bar.ts';
 export {
-  renderMcpUiTree,
   type UiBadgeNode,
+  type UiBadgeProps,
   type UiColNode,
+  type UiColProps,
   type UiLinkNode,
+  type UiLinkProps,
   type UiRowNode,
+  type UiRowProps,
   type UiTextNode,
+  type UiTextProps,
   type UiTreeBadgeTone,
   type UiTreeColor,
   type UiTreeNode,
-} from './render/surfaces/mcp-uitree.ts';
+  type UiTreeStatusColor,
+} from './render/surfaces/mcp-uitree-caps.ts';
+export { renderMcpUiTree } from './render/surfaces/mcp-uitree.ts';
 export { renderTmuxBar } from './render/surfaces/tmux-bar.ts';
 
 export const CODEX_HUD_METADATA: CodexHudMetadata = {

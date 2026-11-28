@@ -167,4 +167,13 @@ void describe('domain core algorithms', () => {
     assert.ok(vm.badges.some((b) => b.id === 'approval'));
     assert.ok(vm.badges.some((b) => b.id === 'multi-session'));
   });
+
+  void it('suppresses default/normal service tiers and normalizes fast/priority to Fast', () => {
+    const base = { ...createEmptySessionState('mcp'), model: 'gpt-5.4' };
+    const cfg = resolveEffectiveConfig(createDefaultHudConfig('full'));
+    assert.equal(buildSnapshotViewModel({ ...base, serviceTier: 'normal' }, cfg, 2000).model.serviceTier, null);
+    assert.equal(buildSnapshotViewModel({ ...base, serviceTier: 'default' }, cfg, 2000).model.serviceTier, null);
+    assert.equal(buildSnapshotViewModel({ ...base, serviceTier: 'fast' }, cfg, 2000).model.serviceTier, 'Fast');
+    assert.equal(buildSnapshotViewModel({ ...base, serviceTier: 'priority' }, cfg, 2000).model.serviceTier, 'Fast');
+  });
 });

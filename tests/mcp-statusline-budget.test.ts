@@ -21,8 +21,10 @@ import {
   UITREE_MAX_DEPTH,
   UITREE_MAX_JSON_BYTES,
   UITREE_MAX_NODES,
+  UITREE_MAX_TEXT_BYTES,
   type UiTreeNode,
 } from '../src/render/surfaces/mcp-uitree.ts';
+import { assertValidCodexUiTreeJson } from './lib/codex-uitree-validator.ts';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -102,7 +104,7 @@ void describe('PARITY-01 & T-09: MCP statusline protocol, <20ms hot read, <200ms
       const templates = send({ jsonrpc: '2.0', id: 5, method: 'resources/templates/list' });
       assert.deepEqual(templates.result, { resourceTemplates: [] });
 
-      // Hot read latency budget (<20ms per call) + UiTree hard caps across 25 calls.
+      // Hot read latency budget (<20ms per call) + Codex wire contract + hard caps across 25 calls.
       const meta = sampleStatuslineMeta('0.172.0');
       const start = performance.now();
       for (let i = 0; i < 25; i += 1) {
@@ -115,15 +117,37 @@ void describe('PARITY-01 & T-09: MCP statusline protocol, <20ms hot read, <200ms
         assert.equal(resp.error, undefined);
         const contents = (resp.result as { contents: Array<{ text: string; mimeType: string }> }).contents;
         assert.equal(contents[0]?.mimeType, 'application/json');
-        const tree = JSON.parse(contents[0]?.text ?? 'null') as UiTreeNode | null;
+        const rawTreeJson = contents[0]?.text ?? 'null';
+        assertValidCodexUiTreeJson(rawTreeJson, { allowV2: false });
+        const tree = JSON.parse(rawTreeJson) as UiTreeNode | null;
         assert.ok(tree !== null);
         const stats = measureUiTree(tree);
         assert.ok(stats.nodes <= UITREE_MAX_NODES);
         assert.ok(stats.maxDepth <= UITREE_MAX_DEPTH);
+        assert.ok(stats.textBytes <= UITREE_MAX_TEXT_BYTES);
         assert.ok(stats.jsonBytes <= UITREE_MAX_JSON_BYTES);
       }
       const avgMs = (performance.now() - start) / 25;
       assert.ok(avgMs < 20, `Expected <20ms average resources/read latency, got ${avgMs.toFixed(2)}ms`);
+
+      // v2 (>= 0.174.0) emits strictly valid col wire frames; unknown URI fallback is valid v1 too.
+      const v2Resp = send({
+        jsonrpc: '2.0',
+        id: 199,
+        method: 'resources/read',
+        params: { uri: STATUSLINE_RESOURCE_URI, _meta: sampleStatuslineMeta('0.174.0') },
+      });
+      const v2Text = (v2Resp.result as { contents: Array<{ text: string }> }).contents[0]?.text ?? 'null';
+      assertValidCodexUiTreeJson(v2Text, { allowV2: true });
+
+      const fallbackResp = send({
+        jsonrpc: '2.0',
+        id: 198,
+        method: 'resources/read',
+        params: { uri: 'ui://codex-hud/other' },
+      });
+      const fallbackText = (fallbackResp.result as { contents: Array<{ text: string }> }).contents[0]?.text ?? 'null';
+      assertValidCodexUiTreeJson(fallbackText, { allowV2: false });
 
       // tools/call returns concise plain text summary.
       const callResp = send({ jsonrpc: '2.0', id: 200, method: 'tools/call', params: { name: STATUSLINE_TOOL_NAME } });
@@ -195,7 +219,9 @@ void describe('PARITY-01 & T-09: MCP statusline protocol, <20ms hot read, <200ms
     const parsed0 = JSON.parse(lines[0] ?? '{}') as { result?: { protocolVersion?: string } };
     const parsed1 = JSON.parse(lines[1] ?? '{}') as { result?: { contents?: Array<{ text: string }> } };
     assert.equal(parsed0.result?.protocolVersion, MCP_PROTOCOL_VERSION);
-    assert.ok((parsed1.result?.contents?.[0]?.text ?? '').includes('gpt-5.3-codex'));
+    const bodyText = parsed1.result?.contents?.[0]?.text ?? 'null';
+    assertValidCodexUiTreeJson(bodyText, { allowV2: false });
+    assert.ok(bodyText.includes('gpt-5.3-codex'));
     assert.ok(elapsedMs < 1500, `Cold boot + roundtrip took too long: ${elapsedMs.toFixed(1)}ms`);
   });
 

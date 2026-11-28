@@ -111,6 +111,15 @@ function queryStateSqliteSessions(
       const cols = db.prepare('PRAGMA table_info(threads)').all() as Array<{ name?: string }>;
       const colSet = new Set(cols.map((c) => c.name ?? ''));
       if (!colSet.has('id') || !colSet.has('cwd')) return [];
+      const presentRecencyCols = ['recency_at', 'recency_at_ms', 'updated_at', 'updated_at_ms'].filter((col) =>
+        colSet.has(col),
+      );
+      const recencyExpr =
+        presentRecencyCols.length > 1
+          ? `COALESCE(${presentRecencyCols.join(', ')}, 0)`
+          : presentRecencyCols.length === 1
+            ? `COALESCE(${presentRecencyCols[0]}, 0)`
+            : '0';
       const selectCols = [
         'id',
         colSet.has('rollout_path') ? 'rollout_path' : 'NULL AS rollout_path',
@@ -119,19 +128,25 @@ function queryStateSqliteSessions(
         colSet.has('title') ? 'title' : 'NULL AS title',
         colSet.has('model') ? 'model' : 'NULL AS model',
         colSet.has('reasoning_effort') ? 'reasoning_effort' : 'NULL AS reasoning_effort',
-        colSet.has('recency_at_ms')
-          ? 'recency_at_ms'
-          : colSet.has('updated_at_ms')
-            ? 'updated_at_ms AS recency_at_ms'
-            : '0 AS recency_at_ms',
-        colSet.has('thread_source') ? 'thread_source' : "'user' AS thread_source",
+        `${recencyExpr} AS recency_ts`,
+        colSet.has('thread_source') ? 'thread_source' : 'NULL AS thread_source',
+        colSet.has('source') ? 'source' : 'NULL AS source',
+        colSet.has('agent_path') ? 'agent_path' : 'NULL AS agent_path',
+        colSet.has('attached_thread_parent_id') ? 'attached_thread_parent_id' : 'NULL AS attached_thread_parent_id',
       ];
-      const whereParts = colSet.has('archived') ? ['archived = 0'] : ['1 = 1'];
-      const orderCol = colSet.has('recency_at_ms')
-        ? 'recency_at_ms DESC'
-        : colSet.has('updated_at_ms')
-          ? 'updated_at_ms DESC'
-          : 'rowid DESC';
+      const whereParts: string[] = [];
+      if (colSet.has('archived_at')) whereParts.push('archived_at IS NULL');
+      if (colSet.has('archived')) whereParts.push('(archived IS NULL OR archived = 0)');
+      if (colSet.has('thread_source')) {
+        whereParts.push("(thread_source IS NULL OR LOWER(thread_source) NOT LIKE '%subagent%')");
+      }
+      if (colSet.has('source')) whereParts.push("(source IS NULL OR LOWER(source) NOT LIKE '%subagent%')");
+      if (colSet.has('agent_path')) whereParts.push("(agent_path IS NULL OR agent_path = '')");
+      if (colSet.has('attached_thread_parent_id')) {
+        whereParts.push("(attached_thread_parent_id IS NULL OR attached_thread_parent_id = '')");
+      }
+      if (whereParts.length === 0) whereParts.push('1 = 1');
+      const orderCol = presentRecencyCols.length > 0 ? `${recencyExpr} DESC` : 'rowid DESC';
       const sql = `SELECT ${selectCols.join(', ')} FROM threads WHERE ${whereParts.join(' AND ')} ORDER BY ${orderCol} LIMIT 40`;
       return db.prepare(sql).all() as Array<Record<string, unknown>>;
     },
@@ -153,6 +168,15 @@ function queryStateSqliteSessions(
     const safeRollout =
       rawRollout !== undefined ? resolveSafeCodexReadPath(codexHome, rawRollout, { platform: ctx.platform }) : null;
     const rawTitle = nonEmptyStr(row.name) ?? nonEmptyStr(row.title) ?? null;
+    const rawTs = typeof row.recency_ts === 'number' && Number.isFinite(row.recency_ts) ? row.recency_ts : 0;
+    const updatedAtMs = rawTs > 0 && rawTs < 1_000_000_000_000 ? rawTs * 1000 : rawTs;
+    const rawThreadSource = typeof row.thread_source === 'string' ? row.thread_source.toLowerCase() : '';
+    const rawSource = typeof row.source === 'string' ? row.source.toLowerCase() : '';
+    const isSubagent =
+      rawThreadSource.includes('subagent') ||
+      rawSource.includes('subagent') ||
+      nonEmptyStr(row.agent_path) !== undefined ||
+      nonEmptyStr(row.attached_thread_parent_id) !== undefined;
     sessions.push({
       threadId,
       rolloutPath: safeRollout,
@@ -160,9 +184,9 @@ function queryStateSqliteSessions(
       title: rawTitle !== null ? truncatePlainChars(rawTitle, 80) : null,
       model: nonEmptyStr(row.model) ?? null,
       reasoningEffort: nonEmptyStr(row.reasoning_effort) ?? null,
-      updatedAtMs: typeof row.recency_at_ms === 'number' && Number.isFinite(row.recency_at_ms) ? row.recency_at_ms : 0,
+      updatedAtMs,
       isLocked: lockIds.has(threadId),
-      isSubagent: row.thread_source === 'subagent',
+      isSubagent,
     });
   }
   return sessions;

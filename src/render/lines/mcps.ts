@@ -15,7 +15,7 @@ function formatMcpParts(
         ? `${p.red}✗${p.reset}`
         : item.status === 'completed'
           ? `${p.green}✓${p.reset}`
-          : `${p.gray}·${p.reset}`;
+          : `${p.gray}○${p.reset}`;
   const callPart = item.tool !== null ? `${item.server}:${item.tool}` : item.server;
   const countPart = item.callCount > 1 ? ` x${item.callCount}` : '';
   const failPart = item.failCount > 0 ? ` (!${item.failCount})` : '';
