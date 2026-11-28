@@ -1,0 +1,170 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+
+import { applyConfigSetAssignment, createDefaultHudConfig, parseHudConfig, resolveEffectiveConfig } from '../config.ts';
+import { isSemverAtLeast } from '../guards.ts';
+import { formatHookCommand, isOwnedHookCommand, unwrapHookCommandScriptPath } from '../hook-ownership.ts';
+import { isAllowedCodexRelativePath } from '../path-policy.ts';
+import { resolveQuotaState } from '../quota.ts';
+import { createEmptySessionState } from '../session-state.ts';
+import { computeDecodeTokensPerSec, resolveCacheTelemetry } from '../telemetry.ts';
+import { escapeTmuxText, sanitizeTerminalText } from '../text.ts';
+import { buildSnapshotViewModel } from '../view-model.ts';
+
+void describe('domain core algorithms', () => {
+  void it('enforces Codex Home allowlist and hard denylist', () => {
+    assert.equal(isAllowedCodexRelativePath('sessions/2026/11/28/rollout-2026-11-28T10-00-00-abc.jsonl'), true);
+    assert.equal(isAllowedCodexRelativePath('state_5.sqlite'), true);
+    assert.equal(isAllowedCodexRelativePath('hooks.json'), false);
+    assert.equal(isAllowedCodexRelativePath('hooks.json', { allowHooksJson: true }), true);
+    assert.equal(isAllowedCodexRelativePath('auth.json'), false);
+    assert.equal(isAllowedCodexRelativePath('config.toml'), false);
+    assert.equal(isAllowedCodexRelativePath('shell_snapshots/abc.sh'), false);
+    assert.equal(isAllowedCodexRelativePath('thread_history_1.sqlite'), false);
+    assert.equal(isAllowedCodexRelativePath('sessions/../auth.json'), false);
+  });
+
+  void it('strips 7/8-bit ANSI/OSC/bidi sequences and escapes tmux hashes', () => {
+    assert.equal(sanitizeTerminalText('main\x1b]52;c;evil\x07\u202e\x9b31m-ok'), 'main-ok');
+    assert.equal(escapeTmuxText('feat/#(touch /tmp/pwn) #[bg=red]'), 'feat/##(touch /tmp/pwn) ##[bg=red]');
+  });
+
+  void it('validates semver thresholds conservatively for prereleases', () => {
+    assert.equal(isSemverAtLeast('0.174.0', 0, 174, 0), true);
+    assert.equal(isSemverAtLeast('0.174.0-alpha.9', 0, 174, 0), false);
+    assert.equal(isSemverAtLeast('0.172.0', 0, 174, 0), false);
+    assert.equal(isSemverAtLeast('0.172.0', 0, 171, 0), true);
+  });
+
+  void it('formats, unwraps, and verifies hook command ownership safely', () => {
+    const cleanPosix = formatHookCommand('/Users/alice/my dir/cli.mjs', 'darwin');
+    assert.equal(cleanPosix, "node '/Users/alice/my dir/cli.mjs' hook-ingest");
+    assert.equal(unwrapHookCommandScriptPath(cleanPosix, '/Users/alice', 'darwin'), '/Users/alice/my dir/cli.mjs');
+    assert.equal(
+      isOwnedHookCommand(cleanPosix, '/Users/alice/my dir/cli.mjs', { homeDir: '/Users/alice', platform: 'darwin' }),
+      true,
+    );
+    assert.equal(
+      isOwnedHookCommand('node /Users/alice/other/cli.mjs hook-ingest', '/Users/alice/my dir/cli.mjs', {
+        homeDir: '/Users/alice',
+        platform: 'darwin',
+      }),
+      false,
+    );
+    assert.throws(() => formatHookCommand('C:\\bad%COMSPEC%\\cli.mjs', 'win32'));
+    assert.throws(() => formatHookCommand('/tmp/bad\ncli.mjs', 'linux'));
+    assert.equal(unwrapHookCommandScriptPath('node /tmp/a.mjs hook-ingest; id', '/home/a', 'linux'), null);
+  });
+
+  void it('parses config, applies --set assignments, and resolves narrow collectors', () => {
+    const parsed = parseHudConfig({ v: 1, preset: 'supplement', costCurrency: 'cny' });
+    assert.equal(parsed.warnings.length, 0);
+    assert.equal(parsed.config.preset, 'supplement');
+    assert.equal(parsed.config.costCurrency, 'cny');
+
+    const updated = applyConfigSetAssignment('maxItemsPerLine', '6', createDefaultHudConfig('full'));
+    assert.equal(updated.ok, true);
+    if (updated.ok) assert.equal(updated.config.maxItemsPerLine, 6);
+
+    const eff = resolveEffectiveConfig(createDefaultHudConfig('zen'), {
+      termWidth: 60,
+      detectedColorMode: 'truecolor',
+    });
+    assert.equal(eff.isNarrow, true);
+    assert.equal(eff.resolvedColorMode, 'truecolor');
+    assert.equal(eff.requiredCollectors.has('git'), false);
+  });
+
+  void it('computes quota windows, expired clamping, and depleting pace', () => {
+    const nowMs = 1_700_000_000_000;
+    const nowSec = nowMs / 1000;
+    const resolved = resolveQuotaState(
+      {
+        limitId: 'codex',
+        primary: { usedPercent: 60, windowMinutes: 300, resetsAtSec: nowSec + 10_800 },
+        secondary: { usedPercent: 40, windowMinutes: 10_080, resetsAtSec: nowSec - 60 },
+        observedAtMs: nowMs - 5000,
+        isCrossSessionFallback: false,
+      },
+      nowMs,
+      1800,
+    );
+    assert.ok(resolved !== null);
+    assert.equal(resolved.windows.length, 2);
+    assert.equal(resolved.windows[0]?.remainingPercent, 40);
+    assert.equal(resolved.windows[0]?.pace?.status, 'depleting');
+    assert.equal(resolved.windows[1]?.windowExpired, true);
+    assert.equal(resolved.windows[1]?.remainingSeconds, 0);
+    assert.equal(resolved.windows[1]?.pace, null);
+  });
+
+  void it('detects single-request cache anomalies while suppressing compaction and cumulative fallback', () => {
+    const anomaly = resolveCacheTelemetry(
+      {
+        inputTokens: 50_000,
+        cachedInputTokens: 10_000,
+        timestampMs: 20_000,
+        model: 'gpt-6.2',
+        compactedSincePrev: false,
+      },
+      {
+        inputTokens: 50_000,
+        cachedInputTokens: 45_000,
+        timestampMs: 10_000,
+        model: 'gpt-6.2',
+        compactedSincePrev: false,
+      },
+      null,
+    );
+    assert.equal(anomaly.anomalyDropPp, 70);
+
+    const compacted = resolveCacheTelemetry(
+      {
+        inputTokens: 50_000,
+        cachedInputTokens: 10_000,
+        timestampMs: 20_000,
+        model: 'gpt-6.2',
+        compactedSincePrev: true,
+      },
+      {
+        inputTokens: 50_000,
+        cachedInputTokens: 45_000,
+        timestampMs: 10_000,
+        model: 'gpt-6.2',
+        compactedSincePrev: false,
+      },
+      null,
+    );
+    assert.equal(compacted.anomalyDropPp, null);
+
+    const cumulative = resolveCacheTelemetry(null, null, {
+      inputTokens: 100_000,
+      cachedInputTokens: 80_000,
+      cacheWriteInputTokens: 0,
+      outputTokens: 500,
+      reasoningOutputTokens: 0,
+      totalTokens: 100_500,
+    });
+    assert.equal(cumulative.isCumulativeFallback, true);
+    assert.equal(cumulative.hitPercent, 80);
+    assert.equal(cumulative.anomalyDropPp, null);
+  });
+
+  void it('guards decode tokens/sec against sub-200ms flush spikes and builds view model', () => {
+    assert.equal(computeDecodeTokensPerSec(19, 1), null);
+    assert.equal(computeDecodeTokensPerSec(10, 500), null);
+    assert.equal(computeDecodeTokensPerSec(48, 1000), 48);
+
+    const state = {
+      ...createEmptySessionState('mcp'),
+      model: 'gpt-6.2-sol',
+      serviceTier: 'priority',
+      sameCwdSessionCount: 2,
+      pendingApproval: { toolName: 'exec', sinceMs: 1000 },
+    };
+    const vm = buildSnapshotViewModel(state, resolveEffectiveConfig(createDefaultHudConfig('full')), 2000);
+    assert.equal(vm.model.serviceTier, 'Fast');
+    assert.ok(vm.badges.some((b) => b.id === 'approval'));
+    assert.ok(vm.badges.some((b) => b.id === 'multi-session'));
+  });
+});

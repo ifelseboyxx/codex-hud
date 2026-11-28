@@ -1,0 +1,44 @@
+# OS & Editor artifacts
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+Thumbs.db
+Desktop.ini
+*~
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+.idea/
+*.sw?
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+!/.npmrc
+
+# Dependencies, build outputs & caches (ADR-0001: main never tracks dist/)
+node_modules/
+dist/
+.pnpm-store/
+.npm/
+.cache/
+.turbo/
+coverage/
+*.lcov
+*.tsbuildinfo
+*.tgz
+*.log
+.husky/_/
+
+# Local agent scratch & temporary work
+.scratch/
+.workbench/
+.pre-test-reports/
+CLAUDE.local.md
+AGENTS.local.md
