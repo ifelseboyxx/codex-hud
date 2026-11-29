@@ -38,6 +38,14 @@ export interface NormalizedAgentItem {
   readonly updatedAtMs: number;
 }
 
+export interface ToolFrequencySummary {
+  readonly name: string;
+  readonly totalCount: number;
+  readonly runningCount: number;
+  readonly failedCount: number;
+  readonly lastAtMs: number;
+}
+
 export interface ActivitySummary {
   readonly toolsRunning: number;
   readonly toolsCompleted: number;
@@ -45,6 +53,7 @@ export interface ActivitySummary {
   readonly skillsInvoked: number;
   readonly skillsLoaded: number;
   readonly mcpsRunning: number;
+  readonly mcpsInvoked: number;
   readonly mcpsMounted: number;
   readonly mcpsFailed: number;
   readonly agentsRunning: number;
@@ -54,6 +63,7 @@ export interface ActivitySummary {
 export interface AggregatedActivity {
   readonly summary: ActivitySummary;
   readonly tools: readonly NormalizedToolItem[];
+  readonly toolFrequencies: readonly ToolFrequencySummary[];
   readonly skills: readonly NormalizedSkillItem[];
   readonly mcps: readonly NormalizedMcpItem[];
   readonly agents: readonly NormalizedAgentItem[];
@@ -69,6 +79,7 @@ function statusPriority(status: ActivityItemStatus | 'mounted'): number {
 
 function aggregateTools(rawTools: readonly RawToolEvent[]): {
   readonly items: readonly NormalizedToolItem[];
+  readonly frequencies: readonly ToolFrequencySummary[];
   readonly running: number;
   readonly completed: number;
   readonly failed: number;
@@ -77,6 +88,7 @@ function aggregateTools(rawTools: readonly RawToolEvent[]): {
   let completed = 0;
   let failed = 0;
   const byKey = new Map<string, NormalizedToolItem>();
+  const byName = new Map<string, ToolFrequencySummary>();
 
   for (const item of rawTools) {
     const name = truncatePlainChars(item.name, 40);
@@ -88,6 +100,15 @@ function aggregateTools(rawTools: readonly RawToolEvent[]): {
     if (item.status === 'running') running += 1;
     else if (item.status === 'failed') failed += 1;
     else completed += 1;
+
+    const prevFreq = byName.get(name);
+    byName.set(name, {
+      name,
+      totalCount: (prevFreq?.totalCount ?? 0) + 1,
+      runningCount: (prevFreq?.runningCount ?? 0) + (item.status === 'running' ? 1 : 0),
+      failedCount: (prevFreq?.failedCount ?? 0) + (item.status === 'failed' ? 1 : 0),
+      lastAtMs: Math.max(prevFreq?.lastAtMs ?? 0, lastAtMs),
+    });
 
     const key = item.status === 'running' ? `run:${item.id}` : `done:${name}:${cleanTarget ?? ''}:${item.status}`;
     const prev = byKey.get(key);
@@ -117,7 +138,14 @@ function aggregateTools(rawTools: readonly RawToolEvent[]): {
     if (b.lastAtMs !== a.lastAtMs) return b.lastAtMs - a.lastAtMs;
     return a.name.localeCompare(b.name);
   });
-  return { items, running, completed, failed };
+  const frequencies = [...byName.values()].sort((a, b) => {
+    const runDiff = (a.runningCount > 0 ? 0 : 1) - (b.runningCount > 0 ? 0 : 1);
+    if (runDiff !== 0) return runDiff;
+    if (b.totalCount !== a.totalCount) return b.totalCount - a.totalCount;
+    if (b.lastAtMs !== a.lastAtMs) return b.lastAtMs - a.lastAtMs;
+    return a.name.localeCompare(b.name);
+  });
+  return { items, frequencies, running, completed, failed };
 }
 
 function aggregateSkills(
@@ -160,6 +188,7 @@ function aggregateSkills(
     const aActive = a.invokedCount > 0 ? 0 : 1;
     const bActive = b.invokedCount > 0 ? 0 : 1;
     if (aActive !== bActive) return aActive - bActive;
+    if (b.invokedCount !== a.invokedCount) return b.invokedCount - a.invokedCount;
     if (a.source !== b.source) {
       const rank = (s: NormalizedSkillItem['source']): number => (s === 'explicit' ? 0 : s === 'implicit' ? 1 : 2);
       return rank(a.source) - rank(b.source);
@@ -178,6 +207,7 @@ function aggregateMcps(
 ): {
   readonly items: readonly NormalizedMcpItem[];
   readonly running: number;
+  readonly invoked: number;
   readonly mounted: number;
   readonly failed: number;
 } {
@@ -226,10 +256,12 @@ function aggregateMcps(
   const items = [...byServer.values()].sort((a, b) => {
     const pDiff = statusPriority(a.status) - statusPriority(b.status);
     if (pDiff !== 0) return pDiff;
+    if (b.callCount !== a.callCount) return b.callCount - a.callCount;
     if (b.lastAtMs !== a.lastAtMs) return b.lastAtMs - a.lastAtMs;
     return a.server.localeCompare(b.server);
   });
-  return { items, running, mounted: items.length, failed };
+  const invoked = items.filter((item) => item.callCount > 0).length;
+  return { items, running, invoked, mounted: items.length, failed };
 }
 
 function aggregateAgents(rawAgents: readonly RawAgentEvent[]): {
@@ -289,12 +321,14 @@ export function aggregateSessionActivity(input: {
       skillsInvoked: skills.invoked,
       skillsLoaded: skills.loaded,
       mcpsRunning: mcps.running,
+      mcpsInvoked: mcps.invoked,
       mcpsMounted: mcps.mounted,
       mcpsFailed: mcps.failed,
       agentsRunning: agents.running,
       agentsTotal: agents.total,
     },
     tools: tools.items,
+    toolFrequencies: tools.frequencies,
     skills: skills.items,
     mcps: mcps.items,
     agents: agents.items,

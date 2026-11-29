@@ -71,6 +71,7 @@ export {
   type NormalizedMcpItem,
   type NormalizedSkillItem,
   type NormalizedToolItem,
+  type ToolFrequencySummary,
 } from './domain/activity.ts';
 export { type ResolvedQuotaState, type ResolvedQuotaWindow, type TimezoneOffsetResolver } from './domain/quota.ts';
 export {

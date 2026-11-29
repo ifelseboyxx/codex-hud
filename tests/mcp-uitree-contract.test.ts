@@ -33,6 +33,9 @@ void describe('host-contract: Codex CLI 0.172+ UiTree wire compliance', () => {
         assert.ok(v2Json.includes('"wrap":"nowrap"'));
         assert.ok(v2Json.includes('(resets 15:15)'));
         assert.ok(v2Json.includes('(resets 12-02 02:40)'));
+        assert.ok(v2Json.includes('(*exec x2, apply_patch)'));
+        assert.ok(v2Json.includes('(codebase-design x2, tdd)'));
+        assert.ok(v2Json.includes('(*context7, github)'));
       }
     }
 

@@ -7,7 +7,7 @@ import { isSemverAtLeast, MIN_MCP_V2_SEMVER } from '../../domain/guards.ts';
 import type { ResolvedQuotaWindow } from '../../domain/quota.ts';
 import { formatCompactTokens, formatDurationMs } from '../../domain/telemetry.ts';
 import type { SnapshotViewModel } from '../../domain/view-model.ts';
-import { formatActivitySummaryTokens } from '../lines/activity.ts';
+import { type ActivitySummaryCategory, buildActivitySummaryCategories } from '../lines/activity.ts';
 import { formatQuotaResetSuffix } from '../lines/usage.ts';
 import {
   createUiTextNode,
@@ -144,11 +144,24 @@ function buildEnhancedUsageChildren(vm: SnapshotViewModel, useV2: boolean): UiTr
   return nodes;
 }
 
+function activityHeaderColor(cat: ActivitySummaryCategory): UiTreeColor {
+  if (cat.hasFailure) return 'yellow';
+  if (cat.kind === 'skills' && cat.hasActive) return 'green';
+  if (cat.kind === 'mcps' && cat.hasActive) return 'cyan';
+  if (cat.kind === 'agents' && cat.hasRunning) return 'magenta';
+  return 'status-metadata';
+}
+
 function buildActivityChildren(vm: SnapshotViewModel): UiTreeNode[] {
-  const parts = formatActivitySummaryTokens(vm);
-  if (parts.length === 0) return [];
-  const hasFail = vm.activity.summary.toolsFailed > 0 || vm.activity.summary.mcpsFailed > 0;
-  return [createUiTextNode(parts.join(' · '), { color: hasFail ? 'yellow' : 'status-metadata' })];
+  return buildActivitySummaryCategories(vm).map((cat) => {
+    const headerNode = createUiTextNode(cat.header, { color: activityHeaderColor(cat) });
+    if (cat.detailList === null) return headerNode;
+    return {
+      type: 'row',
+      props: { gap: 1, wrap: 'wrap' },
+      children: [headerNode, createUiTextNode(cat.detailList, { color: 'status-metadata' })],
+    };
+  });
 }
 
 function formatDetailGroup(
@@ -181,7 +194,10 @@ function buildDetailLineChildren(vm: SnapshotViewModel, lineId: 'tools' | 'skill
   if (lineId === 'mcps') {
     const shown = vm.activity.mcps
       .slice(0, cap)
-      .map((m) => `${m.status === 'running' ? '*' : m.failCount > 0 ? '!' : ''}${m.server}`);
+      .map(
+        (m) =>
+          `${m.status === 'running' ? '*' : m.failCount > 0 ? '!' : ''}${m.server}${m.callCount > 1 ? ` x${m.callCount}` : ''}`,
+      );
     return formatDetailGroup('mcps', shown, vm.activity.mcps.length, cap);
   }
   const shown = vm.activity.agents.slice(0, cap).map((a) => `${a.status === 'running' ? '*' : ''}${a.name}`);

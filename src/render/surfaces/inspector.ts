@@ -42,7 +42,11 @@ function renderSectionLines(vm: SnapshotViewModel, tab: InspectorTab): string[] 
   }
 
   if (showSkills) {
-    lines.push(`${p.bold}${p.white}Skills (${vm.activity.skills.length})${p.reset}`);
+    const skillCount =
+      vm.activity.summary.skillsInvoked > 0
+        ? `${vm.activity.summary.skillsInvoked}/${vm.activity.skills.length}`
+        : `${vm.activity.skills.length}`;
+    lines.push(`${p.bold}${p.white}Skills (${skillCount})${p.reset}`);
     if (vm.activity.skills.length === 0) {
       lines.push(`  ${p.gray}(none)${p.reset}`);
     } else {
@@ -53,7 +57,11 @@ function renderSectionLines(vm: SnapshotViewModel, tab: InspectorTab): string[] 
   }
 
   if (showMcps) {
-    lines.push(`${p.bold}${p.white}MCPs (${vm.activity.mcps.length})${p.reset}`);
+    const mcpCount =
+      vm.activity.summary.mcpsInvoked > 0
+        ? `${vm.activity.summary.mcpsInvoked}/${vm.activity.mcps.length}`
+        : `${vm.activity.mcps.length}`;
+    lines.push(`${p.bold}${p.white}MCPs (${mcpCount})${p.reset}`);
     if (vm.activity.mcps.length === 0) {
       lines.push(`  ${p.gray}(none)${p.reset}`);
     } else {

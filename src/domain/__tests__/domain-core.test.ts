@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { aggregateSessionActivity } from '../activity.ts';
 import { applyConfigSetAssignment, createDefaultHudConfig, parseHudConfig, resolveEffectiveConfig } from '../config.ts';
 import { isSemverAtLeast } from '../guards.ts';
 import { formatHookCommand, isOwnedHookCommand, unwrapHookCommandScriptPath } from '../hook-ownership.ts';
@@ -216,5 +217,123 @@ void describe('domain core algorithms', () => {
     assert.equal(buildSnapshotViewModel({ ...base, serviceTier: 'default' }, cfg, 2000).model.serviceTier, null);
     assert.equal(buildSnapshotViewModel({ ...base, serviceTier: 'fast' }, cfg, 2000).model.serviceTier, 'Fast');
     assert.equal(buildSnapshotViewModel({ ...base, serviceTier: 'priority' }, cfg, 2000).model.serviceTier, 'Fast');
+  });
+
+  void it('aggregates tool call frequencies by name and tracks invoked vs mounted MCPs', () => {
+    const activity = aggregateSessionActivity({
+      tools: [
+        {
+          id: '1',
+          name: 'read_file',
+          target: 'a.ts',
+          status: 'completed',
+          startedAtMs: 100,
+          completedAtMs: 200,
+          durationMs: 100,
+        },
+        {
+          id: '2',
+          name: 'exec',
+          target: 'git status',
+          status: 'completed',
+          startedAtMs: 300,
+          completedAtMs: 400,
+          durationMs: 100,
+        },
+        {
+          id: '3',
+          name: 'exec',
+          target: 'pnpm test',
+          status: 'failed',
+          startedAtMs: 500,
+          completedAtMs: 600,
+          durationMs: 100,
+        },
+        {
+          id: '4',
+          name: 'apply_patch',
+          target: 'b.ts',
+          status: 'running',
+          startedAtMs: 700,
+          completedAtMs: null,
+          durationMs: null,
+        },
+        {
+          id: '5',
+          name: 'exec',
+          target: 'pnpm lint',
+          status: 'completed',
+          startedAtMs: 800,
+          completedAtMs: 900,
+          durationMs: 100,
+        },
+      ],
+      skills: [
+        { name: 'tdd', source: 'explicit', invokedCount: 1, lastUsedAtMs: 500 },
+        { name: 'code-review', source: 'implicit', invokedCount: 3, lastUsedAtMs: 400 },
+      ],
+      mcps: [
+        {
+          id: 'm1',
+          server: 'github',
+          tool: 'get_pr',
+          status: 'completed',
+          startedAtMs: 100,
+          completedAtMs: 200,
+          durationMs: 100,
+        },
+        {
+          id: 'm2',
+          server: 'agy-fast',
+          tool: 'batch_search',
+          status: 'completed',
+          startedAtMs: 300,
+          completedAtMs: 350,
+          durationMs: 50,
+        },
+        {
+          id: 'm3',
+          server: 'agy-fast',
+          tool: 'apply_edits',
+          status: 'completed',
+          startedAtMs: 400,
+          completedAtMs: 460,
+          durationMs: 60,
+        },
+      ],
+      agents: [],
+      loadedMcpServers: ['agy-fast', 'context7', 'github', 'sqlite'],
+      loadedSkills: ['tdd', 'code-review', 'unused-skill'],
+    });
+
+    assert.equal(activity.summary.skillsInvoked, 2);
+    assert.equal(activity.summary.skillsLoaded, 3);
+    assert.equal(activity.summary.mcpsInvoked, 2);
+    assert.equal(activity.summary.mcpsMounted, 4);
+
+    // Running tools come first, then highest total call frequency.
+    assert.deepEqual(
+      activity.toolFrequencies.map((t) => [t.name, t.totalCount, t.runningCount, t.failedCount]),
+      [
+        ['apply_patch', 1, 1, 0],
+        ['exec', 3, 0, 1],
+        ['read_file', 1, 0, 0],
+      ],
+    );
+    // Invoked skills sort by frequency descending ahead of loaded-only skills.
+    assert.deepEqual(
+      activity.skills.map((s) => s.name),
+      ['code-review', 'tdd', 'unused-skill'],
+    );
+    // Completed MCPs sort by call count descending ahead of mounted-only servers.
+    assert.deepEqual(
+      activity.mcps.map((m) => [m.server, m.callCount]),
+      [
+        ['agy-fast', 2],
+        ['github', 1],
+        ['context7', 0],
+        ['sqlite', 0],
+      ],
+    );
   });
 });

@@ -224,4 +224,70 @@ void describe('PARITY-01: all 5 surfaces render identical numeric metrics and Co
     assert.ok(flattenUiTreeText(renderMcpUiTree(agentsVm)).includes('agents:'));
     assert.ok(renderTmuxBar(agentsVm).includes('agents:'));
   });
+
+  void it('surfaces invoked tool frequencies, skills, and MCP names with counts across surfaces without idle clutter', () => {
+    const base = createPreviewSessionState();
+    const fullEff = resolveEffectiveConfig(createDefaultHudConfig('full'), {
+      termWidth: 140,
+      detectedColorMode: 'none',
+    });
+    const fullVm = buildSnapshotViewModel(base, fullEff, PREVIEW_FIXTURE_NOW_MS);
+    const s1V1 = flattenUiTreeText(renderMcpUiTree(fullVm));
+    const s3 = renderTmuxBar(fullVm);
+    const s4 = stripAnsi(renderInspectorFrame(fullVm));
+    const s5 = renderMarkdownSnapshot(fullVm).markdown;
+
+    // Native MCP v1 shows counts + invoked names/frequencies while omitting idle loaded skills and mounted MCPs.
+    assert.ok(s1V1.includes('tools:*1/3 (*exec x2, apply_patch)'), `unexpected S1 tools:\n${s1V1}`);
+    assert.ok(s1V1.includes('skills:2/4 (codebase-design x2, tdd)'), `unexpected S1 skills:\n${s1V1}`);
+    assert.ok(s1V1.includes('mcps:2/3 (*context7, github)'), `unexpected S1 mcps:\n${s1V1}`);
+    assert.equal(s1V1.includes('security-and-hardening'), false);
+    assert.equal(s1V1.includes('sqlite'), false);
+
+    // Invoked/total counts stay aligned on tmux, inspector, and markdown.
+    assert.ok(s3.includes('skills:2/4'), `missing skills:2/4 in S3:\n${s3}`);
+    assert.ok(s3.includes('mcps:2/3'), `missing mcps:2/3 in S3:\n${s3}`);
+    assert.ok(s4.includes('Skills (2/4)'), `missing Skills (2/4) in S4:\n${s4}`);
+    assert.ok(s4.includes('MCPs (2/3)'), `missing MCPs (2/3) in S4:\n${s4}`);
+    assert.ok(s5.includes('## Skills (2/4)'), `missing ## Skills (2/4) in S5:\n${s5}`);
+    assert.ok(s5.includes('## MCPs (2/3)'), `missing ## MCPs (2/3) in S5:\n${s5}`);
+
+    // Compact ANSI bar inlines invoked names on the act row since detail lines are off.
+    const compactEff = resolveEffectiveConfig(createDefaultHudConfig('compact'), {
+      termWidth: 180,
+      detectedColorMode: 'none',
+    });
+    const compactS2 = stripAnsi(renderAnsiBar(buildSnapshotViewModel(base, compactEff, PREVIEW_FIXTURE_NOW_MS)));
+    assert.ok(compactS2.includes('tools *1/3 (*exec x2, apply_patch)'), `unexpected compact S2 tools:\n${compactS2}`);
+    assert.ok(
+      compactS2.includes('skills 2/4 (codebase-design x2, tdd)'),
+      `unexpected compact S2 skills:\n${compactS2}`,
+    );
+    assert.ok(compactS2.includes('mcps 2/3 (*context7, github)'), `unexpected compact S2 mcps:\n${compactS2}`);
+
+    // Zero invoked skills/MCPs stay compact with denominator counts only.
+    const idleState = { ...base, skills: [], mcps: [] };
+    const idleS1 = flattenUiTreeText(
+      renderMcpUiTree(buildSnapshotViewModel(idleState, fullEff, PREVIEW_FIXTURE_NOW_MS)),
+    );
+    assert.ok(idleS1.includes('skills:4'), `missing skills:4 in idle S1:\n${idleS1}`);
+    assert.ok(idleS1.includes('mcps:3'), `missing mcps:3 in idle S1:\n${idleS1}`);
+    assert.equal(idleS1.includes('skills:4 ('), false);
+    assert.equal(idleS1.includes('mcps:3 ('), false);
+
+    // Safety cap kicks in only above 12 distinct invoked items.
+    const manySkills = Array.from({ length: 14 }, (_, idx) => ({
+      name: `skill-${String(idx + 1).padStart(2, '0')}`,
+      source: 'explicit' as const,
+      invokedCount: 1,
+      lastUsedAtMs: PREVIEW_FIXTURE_NOW_MS - idx * 1000,
+    }));
+    const manyS1 = flattenUiTreeText(
+      renderMcpUiTree(
+        buildSnapshotViewModel({ ...base, skills: manySkills, loadedSkills: [] }, fullEff, PREVIEW_FIXTURE_NOW_MS),
+      ),
+    );
+    assert.ok(manyS1.includes('skills:14/14 ('), `missing 14/14 count:\n${manyS1}`);
+    assert.ok(manyS1.includes(', +2)'), `missing +2 overflow guard:\n${manyS1}`);
+  });
 });

@@ -111,9 +111,13 @@ export function createMcpStatuslineServer(
   const renderPlainToolSummary = (): string => {
     try {
       if (lastMergedState === null) return 'codex-hud: waiting for active session statusline state.';
-      const eff = resolveEffectiveConfig(cachedConfig, { detectedColorMode: 'none', termWidth: 140 });
+      const expandedConfig: HudConfig = {
+        ...cachedConfig,
+        maxItemsPerLine: Math.max(cachedConfig.maxItemsPerLine, 12),
+      };
+      const eff = resolveEffectiveConfig(expandedConfig, { detectedColorMode: 'none', termWidth: 160 });
       const vm = buildSnapshotViewModel(lastMergedState, eff, ctx.nowMs(), { utcOffsetMinutes: ctx.utcOffsetMinutes });
-      const text = stripAnsi(renderAnsiBar(vm, { singleLine: true }));
+      const text = stripAnsi(renderAnsiBar(vm));
       return text.length > 0 ? text : 'codex-hud: active session idle.';
     } catch {
       return 'codex-hud: status summary unavailable.';

@@ -178,7 +178,11 @@ export function renderMarkdownSnapshot(
   }
 
   if (hasActivity || vm.enabledLines.includes('skills')) {
-    pushBoth(`## Skills (${vm.activity.skills.length})`);
+    const skillCount =
+      vm.activity.summary.skillsInvoked > 0
+        ? `${vm.activity.summary.skillsInvoked}/${vm.activity.skills.length}`
+        : `${vm.activity.skills.length}`;
+    pushBoth(`## Skills (${skillCount})`);
     pushBoth('');
     if (vm.activity.skills.length === 0) {
       pushBoth('_None_');
@@ -191,7 +195,11 @@ export function renderMarkdownSnapshot(
   }
 
   if (hasActivity || vm.enabledLines.includes('mcps')) {
-    pushBoth(`## MCPs (${vm.activity.mcps.length})`);
+    const mcpCount =
+      vm.activity.summary.mcpsInvoked > 0
+        ? `${vm.activity.summary.mcpsInvoked}/${vm.activity.mcps.length}`
+        : `${vm.activity.mcps.length}`;
+    pushBoth(`## MCPs (${mcpCount})`);
     pushBoth('');
     if (vm.activity.mcps.length === 0) {
       pushBoth('_None_');
