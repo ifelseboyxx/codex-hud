@@ -1,131 +1,320 @@
+<div align="center">
+
+<img src="assets/logo.svg" width="84" alt="codex-hud logo">
+
 # codex-hud
 
-[中文文档](README.zh-CN.md)
+**A zero-credential live terminal HUD and native MCP Statusline Provider for OpenAI Codex CLI.**<br>
+Native-aligned model, Git, context, 5h/7d local reset times, cache/TTFT/decode speed, and invoked tools, skills &amp; MCPs — zero network, zero runtime dependencies.
 
-Zero-credential live terminal HUD and native MCP **Statusline Provider** for OpenAI Codex CLI (`codex-cli >= 0.171.0`, plus zero-experimental companion surfaces for every version).
+[![CI](https://github.com/ifelseboyxx/codex-hud/actions/workflows/ci.yml/badge.svg)](https://github.com/ifelseboyxx/codex-hud/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Platform: macOS · Linux · Windows](https://img.shields.io/badge/platform-macOS%20%C2%B7%20Linux%20%C2%B7%20Windows-lightgrey.svg)
+![Node ^22.20 || >=24](https://img.shields.io/badge/node-%5E22.20%20%7C%7C%20%3E%3D24-brightgreen.svg)
+![Zero Runtime Deps](https://img.shields.io/badge/runtime%20deps-0-22D3EE)
+[![Stars](https://img.shields.io/github/stars/ifelseboyxx/codex-hud)](https://github.com/ifelseboyxx/codex-hud/stargazers)
 
-![codex-hud preview](assets/preview.svg)
+[Install & Upgrade](#install--upgrade) · [What you see](#what-you-see) · [Overflow inspector](#overflow-inspector) · [Configure](#configure) · [Uninstall](#uninstall) · [简体中文](README.zh-CN.md)
 
-## Why `codex-hud`
+<img src="assets/preview.svg" width="100%" alt="codex-hud terminal preview showing Codex-aligned identity, context bar, 5h/7d local reset times, cache hit rate, TTFT, decode speed, tools, skills, MCP servers, agents, and tmux supplement bar">
+<br>
+<sub>Live <code>full</code> preset and <code>tmux --preset supplement</code> bar: Codex-aligned backbone, local reset times, telemetry, and active tools/skills/MCPs/agents</sub>
 
-Built-in Codex `[tui] status_line` wraps cleanly, but omits 5h/7d local reset times, prompt-cache hit rate and anomaly detection, last-turn TTFT, visible-text decode speed (`tok/s`), active tools/skills/MCP/subagents, and working-tree Git dirty counts. `codex-hud` aligns its core backbone directly with native Codex CLI statusline order (`model -> git -> context -> 5h -> 7d -> cost`) and appends enhanced telemetry (`perf`, `badges`, `activity`) cleanly afterward.
+</div>
 
-`codex-hud` fills those gaps with one pure `SnapshotViewModel` driving **5 parity surfaces** — with **zero binary patching, zero PTY wrapping, zero credential contact, zero network calls, and zero external runtime dependencies**:
+## Why
 
-1. **Native MCP Statusline Provider (`S1`)**: Lightweight stdio MCP server (`codex-hud-mcp`, `<200ms` cold boot, `<20ms` in-memory `resources/read`, immune to Codex `#62629` timeout cancellation). Baseline `0.171–0.172` uses `row`/`text`/`link`; v2 `col`/`badge` primitives unlock automatically at `cli_version >= 0.174.0`.
-2. **External ANSI Bar (`S2`)**: `codex-hud bar` for any shell prompt or status strip.
-3. **tmux Status Bar (`S3`)**: `codex-hud tmux` with `# -> ##` format-injection escaping.
-4. **Watch Dashboard & Interactive Popup Inspector (`S4`)**: `codex-hud watch` and `codex-hud -p` for full untruncated Activity Snapshot inspection.
-5. **OSC 8 Markdown Activity Snapshot (`S5`)**: `codex-hud snapshot --markdown --write` writing `0o600` snapshots in Hud Home only when the wall-clock-free `contentDigest` changes.
+Codex CLI's built-in `[tui] status_line` wraps cleanly, but omits 5h/7d local reset times, single-request prompt-cache hit rate and anomaly alerts, last-turn TTFT, visible-text decode speed (`tok/s`), working-tree Git dirty counts, and which tools, skills, MCP servers, or subagents are active in the current session.
+
+`codex-hud` aligns its core backbone directly with native Codex CLI statusline order (`model -> git -> context -> 5h -> 7d -> cost`) and appends enhanced telemetry and invoked activity cleanly afterward — powered by one pure `SnapshotViewModel` across **5 parity surfaces**, with **zero binary patching, zero PTY wrapping, zero credential contact, zero network calls, and zero external runtime dependencies**.
 
 ### Coexistence with Official Footer & `yetone/magpie`
 
-- **Native mode**: Takes over the Codex TUI footer with complete presets (`full`, `compact`, `agents`, `minimal`, `zen`).
-- **Companion mode**: Defaults to the **`supplement`** preset (showing only metrics absent from the built-in Codex footer: Git dirty counts, 5h/7d quota with local reset times, Cache% / TTFT / `tok/s`, badges, and active Tools / Skills / MCPs / Subagents). Because Codex permits one active `status_line_provider`, `yetone/magpie` users can either switch to `codex-hud` in `/statusline` or keep `magpie` in the TUI footer while running `codex-hud watch` / `tmux` / `-p` side by side with zero conflict.
+- **Native MCP mode (`codex-cli >= 0.171.0`)**: Replaces the Codex TUI footer with complete presets (`full`, `compact`, `agents`, `minimal`, `zen`). Baseline `0.171–0.172` uses `row`/`text`/`link`; v2 `col`/`badge` primitives unlock automatically at `cli_version >= 0.174.0`.
+- **Companion mode (all Codex versions)**: Defaults to the **`supplement`** preset (showing only metrics absent from the built-in Codex footer). Because Codex permits one active `status_line_provider`, `yetone/magpie` users can either switch to `codex-hud` in `/statusline` or keep `magpie` in the TUI footer while running `codex-hud watch`, `tmux`, or `-p` side by side with zero conflict.
 
-## Quick Start
+## What you see
 
-Requires Node.js `^22.20.0 || >=24.0.0`.
+In native Codex CLI (`S1`, `full` preset), the status line keeps Codex's native order up front, then adds performance telemetry and invoked activity (showing call frequencies and only invoked skills/MCPs, without dumping dozens of idle entries):
 
-### Option A: Official Codex Plugin (Native Statusline, Zero-Build)
+```text
+gpt-5.3-codex (high · Fast) │ git:main +2 ~3 ?1 ^1 │ ctx 34% (162k/475k) │ 5h 76% (resets 15:15) │ 7d 52% (resets 12-02 02:40) │ cost $0.42 │ cache:98% · ttft:2.5s · tps:52.4 │ [cmp:1] │ tools:*1/3 (*exec x2, apply_patch) │ skills:2/4 (codebase-design x2, tdd) │ mcps:2/3 (*context7, github) │ agents:*1/2
+```
+
+In companion ANSI mode (`codex-hud bar --preset full`), enhanced telemetry wraps cleanly on 112–120 col panes and expands per-item detail lines underneath:
+
+```text
+gpt-5.3-codex (high · Fast) │ git:main +2 ~3 ?1 ^1
+ctx ███░░░░░ 34% (162k/475k) │ 5h 76% (resets 15:15) · 7d 52% (resets 12-02 02:40) │ cost $0.42
+cache:98% · ttft:2.5s · tps:52.4 │ [cmp:1]
+act tools *1/3 · skills 2/4 · mcps 2/3 · agents *1/2
+tools ▸ exec(pnpm verify) · ✓ apply_patch(src/domain/quota.ts) 300ms · ✓ exec(src/render/ansi.ts) 800ms
+skills $codebase-design x2 · $tdd · codex-hud · security-and-hardening
+mcps ▸ context7:query-docs · ✓ github:get_pr · ○ sqlite
+agents ▸ security_audit:reviewer (gpt-5.3-codex) · ✓ test_runner:verifier (gpt-5.3-codex)
+```
+
+- **Identity (`identity`)** — model, reasoning effort, fast service tier (`Fast`, suppressing default `normal`), collaboration mode, and non-locking Git status (`branch +staged ~unstaged ?untracked ^ahead vbehind`)
+- **Usage & Telemetry (`usage`)** — color-coded Context Budget (`used/effectiveWindow`), 5h/7d remaining quotas with DST-safe local reset times (`(resets HH:MM)` same day, `(resets MM-DD HH:MM)` cross-day, `(reset)` expired), host-reported session cost (with offline USD/CNY conversion), prompt-cache hit rate (`cache:` with anomaly detection), last-turn `ttft`, visible-text decode speed (`tps`, tokens/sec), and alert badges (`[! Approval]`, `[cmp:N]`, `[cache -Npp]`, `[sessions:N]`)
+- **Activity Summary (`activity`)** — symmetric `invoked/total` counts and inline names sorted by running status then call frequency: `tools` aggregated by tool name (`*exec x2, apply_patch`), invoked `skills` (`skills:2/39 (codebase-design x2, tdd)`), invoked `mcps` (`mcps:2/5 (*context7, github)`), and `agents` (`agents:*1/2`), with a 12-item safety cap per category and zero idle skill/MCP clutter
+- **Detail Lines (`tools`, `skills`, `mcps`, `agents`)** — width-packed per-target tool calls, explicit (`$`) / implicit (`~`) / loaded skills, mounted (`○`) and active (`▸`/`✓`/`✗`) MCP calls, and subagent states with clickable OSC 8 `+N more` links in companion ANSI views
+
+### Presets
+
+| Preset | Default Use | Included Lines (`lines`) | Inline Segments (`segments`) | Highlight |
+| :--- | :--- | :--- | :--- | :--- |
+| `full` *(default)* | Native MCP / wide pane | `identity`, `usage`, `activity`, `tools`, `skills`, `mcps`, `agents` | All enabled | Complete telemetry and activity |
+| `compact` | Medium pane | `identity`, `usage`, `activity` | All enabled | Summary rows with inline invoked tool/skill/MCP names |
+| `agents` | Multi-agent workflows | `identity`, `usage`, `agents`, `tools`, `mcps` | `model`, `git`, `context`, `quota`, `perf`, `badges` | Subagents, tools, and MCP calls first |
+| `minimal` | Small terminal | `identity`, `usage` | `model`, `context`, `quota`, `badges` | Core model, context, quota, and alerts |
+| `zen` | Distraction-free | `usage` | `context`, `quota` | Context and quota only (skips Git & Hooks collectors) |
+| `supplement` | External companion default | `identity`, `usage`, `activity`, `tools`, `skills`, `mcps`, `agents` | `git`, `quota`, `perf`, `badges` | Only metrics absent from built-in Codex footer |
+
+<details>
+<summary><strong>Metric fidelity &amp; honest degradation</strong></summary>
+
+| Metric | Primary Source | Fidelity | Degradation Policy |
+| :--- | :--- | :---: | :--- |
+| **5h / 7d Quota & Reset Time** | MCP `StatuslineState` / Rollout `token_count` (`limit_id="codex"`) | **Exact** | Displays local `(resets HH:MM)` / `(resets MM-DD HH:MM)` at exact minute or `(reset)` when expired; cross-session fallback marked stale before turn 1; auto-hidden on API-key plans without windows |
+| **Context Budget & Compaction** | MCP `StatuslineState` / Rollout `token_usage_record` + `token_count` | **Exact** | Suppresses post-`compacted` `input_tokens = 0` sentinel frame to prevent `0%` flicker |
+| **Categorical Context Breakdown** | Not exposed locally by Codex CLI | **Unavailable** | Honestly omitted rather than fabricated |
+| **Prompt Cache% & Cache Anomaly** | Rollout single-request usage (MCP cumulative fallback only) | **Exact** | Flags `>25pp` drop on consecutive `>=10k`-token same-model turns within 5m; ignores compaction and cumulative fallback |
+| **Last-Turn TTFT** | Rollout `task_complete.time_to_first_token_ms` | **Exact (last turn)** | Measures to first non-reasoning output token; live mid-turn streaming TTFT is omitted |
+| **Decode Speed (`tps`)** | Rollout `item_completed(AgentMessage)` | **Approx (visible text)** | Guarded by `dur_ms >= 200 && tokens >= 16` against buffered flush spikes |
+| **Tools / MCPs / Skills / Subagents** | Rollout streaming events + optional async Hooks | **Exact** (explicit `$skill`) / **Approx** (implicit `SKILL.md` read) | Never treats `thread_spawn_edges.status = 'open'` alone as running |
+| **Session Cost / Credits** | MCP `StatuslineState.thread.usage.cost` only | **Exact (host-reported)** | No built-in pricing table; supports offline USD/CNY display via `usdToCnyRate` |
+| **`! Approval` Badge** | Optional `PermissionRequest` Hook | **Hooks-Only** | Cleared on `PostToolUse`, `Stop`, `Interrupt`, and `SessionEnd` |
+
+</details>
+
+## Install & Upgrade
+
+Requires **Node.js `^22.20.0 || >=24.0.0`** on macOS, Linux, or Windows. Zero build step required.
+
+### First-Time Install (Official Codex Plugin — Recommended)
 
 ```bash
 codex plugin marketplace add ifelseboyxx/codex-hud --ref plugin-dist
 codex plugin add codex-hud@codex-hud
 ```
 
-Then inside Codex CLI (`>= 0.171.0`):
+Then activate inside Codex CLI (`>= 0.171.0`):
 
 1. Run `/experimental` and enable **Custom status line**.
 2. Run `/statusline` -> **Choose a status line provider** -> **Codex HUD**.
 
-### Option B: Standalone CLI & MCP Registration (`npm`)
+### Upgrade to the Latest Release
+
+Re-running `codex plugin marketplace add` only checks registration (`Marketplace codex-hud is already added`) and does **not** pull new commits from `plugin-dist`. To upgrade an existing install:
 
 ```bash
-npm i -g codex-hud
+# 1. Pull the latest prebuilt plugin-dist snapshot
+codex plugin marketplace upgrade codex-hud
 
-# Register native MCP Statusline Provider via official Codex CLI (zero manual TOML edits)
-codex mcp add codex-hud -- codex-hud-mcp
-# Or run: codex-hud setup --register
+# 2. Refresh the installed plugin cache
+codex plugin add codex-hud@codex-hud
 ```
 
-### Option C: Zero-Experimental Companion Mode (All Codex Versions)
+If step 2 reports the plugin is already installed without refreshing the cached version, clear the plugin cache and reinstall:
 
 ```bash
-codex-hud watch                  # Live split-pane companion dashboard
-codex-hud tmux                   # tmux status-right string (defaults to supplement preset)
-codex-hud bar --preset full      # One-shot ANSI status bar
-codex-hud -p                     # Interactive popup inspector
-codex-hud snapshot --keybindings # Print tmux / Zellij / terminal keybinding snippets
+codex plugin remove codex-hud@codex-hud
+codex plugin add codex-hud@codex-hud
 ```
 
-### Optional Async Lifecycle Hooks (Instant `! Approval` & Sub-5ms Tool Updates)
+Then **restart Codex CLI** so the previous MCP child process exits and launches the updated version (if you ran `remove`, re-select **Codex HUD** in `/statusline`).
+
+<details>
+<summary><strong>Standalone CLI / MCP registration, optional async hooks, diagnostics &amp; source build</strong></summary>
 
 ```bash
-codex-hud wire      # Strictly appends async:true hooks to ~/.codex/hooks.json (preserves existing trust indices)
-codex-hud unwire    # Removes strictly codex-hud-owned entries; preserves all foreign hooks
+# Option B: Install from source or a GitHub Release tarball (codex-hud-vX.Y.Z-plugin.tar.gz)
+git clone https://github.com/ifelseboyxx/codex-hud.git && cd codex-hud
+pnpm install --frozen-lockfile && pnpm build
+
+# Register the native MCP Statusline Provider via official Codex CLI (zero manual TOML edits)
+node dist/cli.mjs setup --register
+node dist/cli.mjs setup --check
+# Or register directly: codex mcp add codex-hud -- node /path/to/codex-hud/dist/mcp-statusline.mjs
+
+# Optional: append async passive lifecycle hooks for instant `! Approval` and sub-5ms tool updates
+codex-hud wire             # Strictly appends async:true hooks to ~/.codex/hooks.json
+codex-hud wire --status    # Inspect wired events and preserved foreign hooks
 ```
 
 After running `codex-hud wire`, open `/hooks` in Codex CLI to review and approve the newly appended hooks. `codex-hud` never uses `--dangerously-bypass-hook-trust`.
 
-## Presets
+```bash
+# Run isolated read-only environment, host contract, and permission diagnostics
+codex-hud doctor
+codex-hud doctor --json
+```
 
-| Preset | Default Use | Included Lines | Highlight |
-| :--- | :--- | :--- | :--- |
-| `full` | Native MCP / wide pane | `identity`, `usage`, `activity`, `tools`, `skills`, `mcps`, `agents` | Complete telemetry and activity rows |
-| `compact` | Medium pane | `identity`, `usage`, `activity` | Compact summary rows (identity, usage/telemetry, activity) |
-| `agents` | Multi-agent workflows | `identity`, `usage`, `agents`, `tools`, `mcps` | Subagents and tool calls first |
-| `minimal` | Small terminal | `identity`, `usage` | Model, context, quota, and badges |
-| `zen` | Distraction-free | `usage` | Context and quota only |
-| `supplement` | External companion default | `identity` (git), `usage` (quota/perf/badges), `activity`, `tools`, `skills`, `mcps`, `agents` | Only metrics absent from built-in Codex footer |
+</details>
 
-## Metric Fidelity & Honest Degradation
+## Overflow inspector
 
-| Metric | Primary Source | Fidelity | Degradation Policy |
-| :--- | :--- | :---: | :--- |
-| **5h / 7d Quota & Reset Time** | MCP `StatuslineState` / Rollout `token_count` (`limit_id="codex"`) | **Exact** | Displays local `(resets HH:MM)` / `(resets MM-DD HH:MM)` or `(reset)` when expired; cross-session fallback marked stale before turn 1; auto-hidden on API-key plans without windows |
-| **Context Budget & Compaction** | MCP `StatuslineState` / Rollout `token_usage_record` + `token_count` | **Exact** | Suppresses post-`compacted` `input_tokens = 0` sentinel frame to prevent `0%` flicker |
-| **Categorical Context Breakdown** | Not exposed locally by Codex CLI | **Unavailable** | Honestly omitted rather than fabricated |
-| **Prompt Cache% & Cache Anomaly** | Rollout single-request usage (MCP cumulative fallback only) | **Exact** | Flags `>25pp` drop on consecutive `>=10k`-token same-model turns within 5m; ignores compaction and cumulative fallback |
-| **Last-Turn TTFT** | Rollout `task_complete.time_to_first_token_ms` | **Exact (last turn)** | Measures to first non-reasoning output token; live mid-turn streaming TTFT is omitted |
-| **Decode Speed (`tok/s`)** | Rollout `item_completed(AgentMessage)` | **Approx (visible text)** | Guarded by `dur_ms >= 200 && tokens >= 16` against buffered flush spikes |
-| **Tools / MCPs / Skills / Subagents** | Rollout streaming events + optional async Hooks | **Exact** (explicit `$skill`) / **Approx** (implicit `SKILL.md` read) | Never treats `thread_spawn_edges.status = 'open'` alone as running |
-| **Session Cost / Credits** | MCP `StatuslineState.thread.usage.cost` only | **Exact (host-reported)** | No built-in pricing table; supports offline USD/CNY display via `usdToCnyRate` |
-| **`! Approval` Badge** | Optional `PermissionRequest` Hook | **Hooks-Only** | Cleared on `PostToolUse`, `Stop`, `Interrupt`, and `SessionEnd` |
+When you want to audit every tool target, full skill list (including unloaded skills), mounted MCP servers, or subagent states without truncating the footer, use any of three channels:
 
-## Security Guarantees
-
-See [SECURITY.md](SECURITY.md) for the full threat model. Every release is verified by 14 machine-enforced gates in `pnpm verify`:
-
-- **Zero credentials & zero network**: AST-enforced ban on network modules, `fetch`, `WebSocket`, keychain commands, `auth.json`, `config.toml`, `shell_snapshots`, and `app-server`/`ipc` sockets across all `src/`.
-- **Zero-write `Codex Home` hot path**: All owned config, caches, locks, and snapshots live in private `0o700`/`0o600` **Hud Home** (`$XDG_CONFIG_HOME/codex-hud` & `$XDG_CACHE_HOME/codex-hud`; AppData on Windows). Optional `state_<N>.sqlite` fallback (`<= 32 MiB`) runs strictly through isolated `/tmp` `0o700` copies supporting both WAL and `DELETE` `-journal` modes.
-- **Privacy projection**: Raw prompts, `tool_input`, `tool_response`, file diffs, and assistant text are dropped at parse boundaries before caching or rendering.
-
-## CLI Reference
+- **Watch dashboard & interactive popup (`S4`)** — `codex-hud watch` runs a live split-pane inspector; `codex-hud -p` opens an alt-screen popup (`Tab` / `1-5` switch tabs, `j`/`k` scroll, `r` refresh, `q` quit).
+- **OSC 8 clickable snapshots (`S5`)** — pass `--snapshot-link` on `codex-hud bar` (or run `codex-hud snapshot --markdown --write`) to persist a `0o600` Markdown report inside Hud Home cache (written only when the wall-clock-free `contentDigest` changes).
+- **In-chat MCP summary (`codex_hud_statusline`)** — calling the read-only `codex_hud_statusline` MCP tool returns a bounded multi-line plain-text summary (up to 12 items per category without horizontal column clipping).
 
 ```bash
-codex-hud mcp-statusline      # Run native stdio MCP statusline provider
-codex-hud watch [options]     # Live companion inspector dashboard
-codex-hud bar [options]       # Single ANSI status bar frame
-codex-hud tmux [options]      # tmux-escaped status line (# -> ##)
-codex-hud snapshot [options]  # Full snapshot, --sessions, --markdown --write, --keybindings, or -p popup
-codex-hud preview [options]   # Offline deterministic previews (--preset, --all, --surface)
-codex-hud configure [options] # --show, --preset, --set key=value, --reset, --fields, -i interactive TUI
-codex-hud setup [options]     # Official `codex mcp add/remove/list` registration helper & plugin guide
-codex-hud wire / unwire       # Append or remove optional async passive hooks (--status)
-codex-hud doctor [--json]     # Isolated read-only environment, host contract, and permission check
-codex-hud clean [--all]       # Clean expired or all owned cache files inside Hud Home
+# Live companion dashboard (all Codex versions, zero experimental flags)
+codex-hud watch
+codex-hud watch --preset full --interval 1000
+
+# Interactive popup inspector & session listing
+codex-hud -p
+codex-hud snapshot --sessions
+codex-hud snapshot --thread <id> --markdown --write
+
+# Single-frame ANSI bar, tmux status-right string, and multiplexer keybindings
+codex-hud bar --preset full --snapshot-link
+codex-hud tmux                                # Defaults to supplement preset (# -> ## escaped)
+codex-hud snapshot --keybindings              # Ready-to-paste tmux / Zellij / split-pane templates
 ```
+
+## Configure
+
+All user settings live outside `Codex Home` in **Hud Home**: `~/.config/codex-hud/hud-config.json` (respects `XDG_CONFIG_HOME`; `%APPDATA%\codex-hud\hud-config.json` on Windows).
+
+```bash
+# Deterministic offline previews across presets, surfaces, and widths
+codex-hud preview --preset full
+codex-hud preview --all
+codex-hud preview --surface uitree --preset compact
+codex-hud preview --width 76
+
+# Launch interactive two-level TUI configurator (presets + live preview, then modules & options)
+codex-hud configure -i
+
+# Inspect effective configuration or list all schema keys
+codex-hud configure --show
+codex-hud configure --fields
+
+# Switch preset or update individual keys (repeatable --set)
+codex-hud configure --preset compact
+codex-hud configure --set lines=identity,usage,activity --set segments=model,git,context,quota,perf,badges
+codex-hud configure --set costCurrency=cny --set usdToCnyRate=7.25
+codex-hud configure --set narrowBreakpoint=90 --set maxItemsPerLine=6
+
+# Reset to full defaults
+codex-hud configure --reset
+```
+
+<details>
+<summary><strong>All configuration options</strong></summary>
+
+| Key | Type / Values | Default | Description |
+| :--- | :--- | :---: | :--- |
+| `preset` | `full` \| `compact` \| `agents` \| `minimal` \| `zen` \| `supplement` | `full` | Base layout preset used to seed `lines` and `segments`. |
+| `lines` | Ordered list of `identity`, `usage`, `activity`, `tools`, `skills`, `mcps`, `agents` | `full` lines | Enabled HUD rows and rendering order; collapses to top 3 priority rows below `narrowBreakpoint`. |
+| `segments` | Ordered list of `model`, `git`, `context`, `quota`, `cost`, `perf`, `badges` | All enabled | Toggleable inline segments inside `identity` and `usage`. |
+| `colorMode` | `auto` \| `truecolor` \| `ansi16` \| `none` | `auto` | Terminal color mode (respects `NO_COLOR` and `TERM=dumb`). |
+| `showTitle` | `boolean` | `true` | Show sanitized session title in inspector and Markdown snapshots. |
+| `osc8Links` | `boolean` | `true` | Emit clickable OSC 8 file links on supported external ANSI terminals (suppressed over SSH / `NO_COLOR`). |
+| `costCurrency` | `usd` \| `cny` | `usd` | Display currency for host-reported USD session cost. |
+| `usdToCnyRate` | number `0.01..1000` | `7.2` | Offline USD-to-CNY exchange rate used when `costCurrency` is `cny`. |
+| `maxItemsPerLine` | integer `1..12` | `4` *(preset)* | Maximum items shown before `+N more` overflow per companion detail row. |
+| `narrowBreakpoint` | integer `40..160` | `80` | Terminal width threshold below which compact narrow layout applies. |
+| `refreshMs` | integer `250..10000` | `1000` | Refresh interval in milliseconds for `codex-hud watch`. |
+| `staleAfterSec` | integer `60..86400` | `1800` | Seconds after which an unrefreshed quota snapshot is flagged stale. |
+
+</details>
+
+## Uninstall
+
+Detach the statusline provider and any optional hooks before removing the plugin so Codex never invokes a missing binary.
+
+### Recommended Clean Uninstall
+
+```bash
+# 1. Inside Codex CLI, switch `/statusline` back to the built-in status line (or disable Custom status line)
+
+# 2. Remove optional hooks (if you ran `codex-hud wire`) and clear Hud Home caches
+codex-hud unwire
+codex-hud clean --all
+
+# 3. Uninstall the Codex plugin (and optionally remove the marketplace source)
+codex plugin remove codex-hud@codex-hud
+codex plugin marketplace remove codex-hud
+```
+
+If you registered `codex-hud-mcp` manually instead of using the plugin, remove the MCP entry via `codex-hud setup --remove` (runs `codex mcp remove codex-hud`).
+
+For **zero-residue purge**, also remove the private Hud Home directories:
+
+```bash
+rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/codex-hud" "${XDG_CACHE_HOME:-$HOME/.cache}/codex-hud"
+```
+
+### File footprint
+
+| Location | Default uninstall (`unwire` + `clean --all` + `plugin remove`) | Zero-residue purge |
+| :--- | :---: | :---: |
+| Codex plugin cache & marketplace entry (`codex-hud@codex-hud`) | Removed | Removed |
+| Owned hook groups in `~/.codex/hooks.json` (only if `wire` was run) | Removed *(foreign hooks preserved)* | Removed *(foreign hooks preserved)* |
+| Owned cache, hook-state & snapshots in `~/.cache/codex-hud/` | Removed | Removed |
+| User settings in `~/.config/codex-hud/hud-config.json` | Preserved | Removed |
+| `~/.codex/auth.json`, `config.toml`, sessions & SQLite DBs | Never modified | Never modified |
+
+## How it works
+
+`codex-hud` combines Codex CLI's live MCP `StatuslineState` (when running natively) with strictly read-only local rollouts, isolated SQLite snapshot copies, non-locking Git status, and optional async hook state. One pure `SnapshotViewModel` drives all five surfaces so counts and ordering stay identical everywhere.
+
+```text
+ Codex MCP StatuslineState (<20 ms) ──┐
+ Local rollouts + isolated SQLite   ──┼──> Shared collectors & SnapshotViewModel ──> S1 MCP UiTree / S2 ANSI / S3 tmux / S4 Inspector / S5 Markdown
+ Non-locking Git + optional Hooks   ──┘                                              (strictly read-only on Codex Home)
+```
+
+| Surface | Entry / Command | Delivered via |
+| :--- | :--- | :--- |
+| **`S1` Native MCP `UiTree`** | `codex-hud-mcp` / `codex-hud mcp-statusline` | Stdio JSON-RPC 2.0 `ui://codex-hud/footer` (`<20ms` in-memory `resources/read`, v1/v2 auto-gated) |
+| **`S2` External ANSI Bar** | `codex-hud bar` | Single-frame or `--single-line` ANSI output with optional `--snapshot-link` |
+| **`S3` tmux Status Bar** | `codex-hud tmux` | Single-line `status-right` output with `# -> ##` format-injection escaping |
+| **`S4` Watch & Popup Inspector** | `codex-hud watch` / `codex-hud -p` | Live tabbed terminal dashboard and alt-screen popup |
+| **`S5` OSC 8 Markdown Snapshot** | `codex-hud snapshot --markdown --write` | Digest-gated `0o600` Markdown file in Hud Home cache |
+
+More detail is in [docs/architecture.md](docs/architecture.md) and [docs/host-contracts.md](docs/host-contracts.md).
+
+## Security and reliability
+
+See [SECURITY.md](SECURITY.md) for the full threat model. Every commit and release is verified by **14 machine-enforced gates** in `pnpm verify`:
+
+- **Zero credentials & zero network** — AST-enforced ban across all `src/` on network modules, `fetch`, `WebSocket`, OS keychain commands, `auth.json`, `config.toml`, `shell_snapshots`, `.codex-global-state.json`, and `app-server`/`ipc` sockets
+- **Zero runtime dependencies** — bundled into standalone ESM/type entrypoints (`dist/cli.mjs`, `dist/mcp-statusline.mjs`, `dist/index.mjs`, `dist/index.d.mts`) using only Node.js built-ins; `main` never tracks `dist/` ([ADR-0001](docs/adr/0001-keep-dist-off-main-use-plugin-dist.md))
+- **Strictly read-only `Codex Home` hot path** — all owned state lives in private `0o700`/`0o600` **Hud Home**; optional `state_<N>.sqlite` fallback (`<= 32 MiB`) runs strictly through isolated `/tmp` `0o700` copies (supporting WAL and `DELETE` `-journal` modes) so `-shm`/`-wal` sidecars are never created in `~/.codex/`
+- **Injection defense, privacy projection & `#62629` resilience** — untrusted text is stripped of ANSI/OSC/C0/C1/bidi sequences (`sanitizeTerminalText`), tmux escapes `# -> ##`, raw prompts/tool payloads are dropped at parse boundaries, `UiTree` enforces strict `serde(deny_unknown_fields)` + decode caps, and `resources/read` degrades to valid fallback `UiTree` without JSON-RPC errors
 
 ## Development
 
 ```bash
 pnpm install --frozen-lockfile
-pnpm verify
+pnpm check:fast          # fast lint + format check + 14 architecture/security gates
+pnpm verify              # full lint, format, typecheck, validate, build, dist:check, and test suite
+pnpm preview:svg         # regenerate deterministic assets/preview.svg
+pnpm release verify-tag v0.2.0
 ```
 
-See [docs/architecture.md](docs/architecture.md), [docs/host-contracts.md](docs/host-contracts.md), [CODING_STANDARDS.md](CODING_STANDARDS.md), and [CONTRIBUTING.md](CONTRIBUTING.md).
+`pnpm verify` runs `oxlint --type-aware --deny-warnings`, `oxfmt --check`, `tsc --noEmit`, `scripts/validate-all.mts` (14 structural and security AST gates), Vite 8 + Rolldown build, `dist:check`, and isolated `node --test` suites with zero warnings.
+
+To test against an isolated home directory without touching your live Codex setup, set `CODEX_HOME=<tmp>/.codex`, `XDG_CONFIG_HOME=<tmp>/config`, and `XDG_CACHE_HOME=<tmp>/cache`.
+
+See [docs/architecture.md](docs/architecture.md), [docs/host-contracts.md](docs/host-contracts.md), [CODING_STANDARDS.md](CODING_STANDARDS.md), [CONTRIBUTING.md](CONTRIBUTING.md), and [RELEASING.md](RELEASING.md).
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE).
+
+## Star History
+
+<a href="https://star-history.com/#ifelseboyxx/codex-hud&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=ifelseboyxx/codex-hud&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=ifelseboyxx/codex-hud&type=Date&theme=light" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=ifelseboyxx/codex-hud&type=Date" />
+  </picture>
+</a>

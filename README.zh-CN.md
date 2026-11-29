@@ -1,33 +1,97 @@
+<div align="center">
+
+<img src="assets/logo.svg" width="84" alt="codex-hud logo">
+
 # codex-hud
 
-[English](README.md)
+**面向 OpenAI Codex CLI 的零凭据实时终端 HUD 与官方原生 MCP Statusline Provider。**<br>
+主干对齐原生状态栏顺序，提供 5h/7d 本地重置时间、Cache 命中率、TTFT、解码速率（`tps`）与本次会话调用的 Tools / Skills / MCPs——零网络，零运行时依赖。
 
-面向 OpenAI Codex CLI 的**零凭据**实时终端 HUD 与官方原生 MCP **Statusline Provider**（支持 `codex-cli >= 0.171.0` 原生底栏内嵌，并提供覆盖全版本的零实验特性外置伴随视图）。
+[![CI](https://github.com/ifelseboyxx/codex-hud/actions/workflows/ci.yml/badge.svg)](https://github.com/ifelseboyxx/codex-hud/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Platform: macOS · Linux · Windows](https://img.shields.io/badge/platform-macOS%20%C2%B7%20Linux%20%C2%B7%20Windows-lightgrey.svg)
+![Node ^22.20 || >=24](https://img.shields.io/badge/node-%5E22.20%20%7C%7C%20%3E%3D24-brightgreen.svg)
+![Zero Runtime Deps](https://img.shields.io/badge/runtime%20deps-0-22D3EE)
+[![Stars](https://img.shields.io/github/stars/ifelseboyxx/codex-hud)](https://github.com/ifelseboyxx/codex-hud/stargazers)
 
-![codex-hud 预览图](assets/preview.svg)
+[安装与升级](#安装与升级) · [显示效果](#显示效果) · [溢出检视](#溢出检视) · [配置与自定义](#配置与自定义) · [卸载](#卸载) · [English](README.md)
 
-## 核心特性
+<img src="assets/preview.svg" width="100%" alt="codex-hud 终端状态栏预览图，展示对齐原生顺序的模型、Git 状态、上下文进度条、5h/7d 本地重置时间、Cache/TTFT/tps 性能指标、Tools/Skills/MCP/Agents 与 tmux 伴随状态栏">
+<br>
+<sub>默认 <code>full</code> 预设与 <code>tmux --preset supplement</code> 伴随栏：原生顺序主干、本地重置时间、性能遥测与活动明细</sub>
 
-Codex CLI 内置 `[tui] status_line` 虽已支持自动换行，但缺少 5h/7d 配额本地重置时间、Prompt Cache 命中率与骤降异常告警、上轮精确 TTFT、可见文本解码速率（`tok/s`）、进行中/已完成 Tools/Skills/MCP/Subagents 以及 Git 工作区脏状态统计。`codex-hud` 主干严格对齐 Codex CLI 原生状态栏顺序（`model -> git -> context -> 5h -> 7d -> cost`），并将增强遥测（`perf`、`badges`、`activity`）顺次衔接在后。
+</div>
 
-`codex-hud` 以单一纯函数 `SnapshotViewModel` 驱动 **5 个数值完全一致的渲染面**，同时坚守**零二进制补丁、零 PTY 劫持、零凭据接触、零网络外发、零外部运行时依赖**：
+## 为什么做这个
 
-1. **原生 MCP Statusline Provider（`S1`）**：轻启动 stdio MCP 服务（`codex-hud-mcp`，冷启动 `<200ms`，热读取纯内存直出 `<20ms`，异常自动降级永不返 JSON-RPC error，彻底免疫 `#62629` 超时停询）。`0.171–0.172` 使用 `row`/`text`/`link` 基线，`cli_version >= 0.174.0` 自动启用 `col`/`badge` 多行原语。
-2. **外置 ANSI 状态栏（`S2`）**：`codex-hud bar`，适配任意终端提示符或分屏底栏。
-3. **tmux 状态栏（`S3`）**：`codex-hud tmux`，全量外源字段强制 `# -> ##` 转义防格式/命令注入。
-4. **Watch 看板与交互式弹窗检查器（`S4`）**：`codex-hud watch` 与 `codex-hud -p`，查看未截断的完整 Activity Snapshot。
-5. **OSC 8 Markdown 快照（`S5`）**：`codex-hud snapshot --markdown --write`，按去墙钟 `contentDigest` 惰性写入 Hud Home `0o600` 私有快照。
+Codex CLI 内置的 `[tui] status_line` 虽已支持自动折行，但缺少 5h/7d 配额的本地重置时间、单轮 Prompt Cache 命中率与骤降异常告警、上轮精确 TTFT、可见文本解码速率（`tps`）、Git 工作区脏状态计数，以及本次会话到底高频调用了哪些 Tools、Skills、MCP 与子代理。
+
+`codex-hud` 主干严格对齐 Codex CLI 原生状态栏顺序（`model -> git -> context -> 5h -> 7d -> cost`），并将增强遥测与已调用活动明细顺次衔接在后——由单一纯函数 `SnapshotViewModel` 驱动 **5 个数值完全一致的渲染面**，始终坚守**零二进制补丁、零 PTY 劫持、零凭据接触、零网络请求、零外部运行时依赖**。
 
 ### 与官方内置底栏及 `yetone/magpie` 的共存
 
-- **原生 MCP 模式**：接管 Codex TUI 底栏，使用完整预设（`full` / `compact` / `agents` / `minimal` / `zen`）。
-- **外置伴随模式**：默认启用 **`supplement` 预设**（仅展示官方底栏缺失的 Git 脏计数、带本地重置时间的 5h/7d 配额、Cache%/TTFT/`tok/s`、告警徽章以及 Tools/Skills/MCP/Subagents），避免重复刷屏。由于 Codex 同一时刻仅允许 1 个 `status_line_provider`，`yetone/magpie` 用户既可在 `/statusline` 切至 `codex-hud`，也可保留 `magpie` 在底栏并同时运行 `codex-hud watch` / `tmux` / `-p` 零冲突互补。
+- **原生 MCP 模式（`codex-cli >= 0.171.0`）**：直接接管 Codex TUI 底栏，提供 `full` / `compact` / `agents` / `minimal` / `zen` 预设。`0.171–0.172` 使用 `row`/`text`/`link` 基线，`cli_version >= 0.174.0` 自动解锁 `col`/`badge` 多行原语。
+- **外置伴随模式（全版本 Codex CLI 可用）**：默认启用 **`supplement` 预设**（仅补充官方底栏缺失的指标，不重复刷屏）。由于 Codex 同一时刻仅允许 1 个 `status_line_provider`，`yetone/magpie` 用户既可在 `/statusline` 切换为 `codex-hud`，也可保留 `magpie` 在底栏并同时运行 `codex-hud watch`、`tmux` 或 `-p` 零冲突互补。
 
-## 快速开始
+## 显示效果
 
-需要 Node.js `^22.20.0 || >=24.0.0`。
+在 Codex CLI 原生底栏（`S1`，`full` 预设）中，主干字段与原生一致，尾部直接展示性能指标及本次会话**实际调用过**的 Tools 频次、Skills 与 MCPs（不拿未调用的空闲项刷屏）：
 
-### 方式一：官方 Codex Plugin 零构建安装（推荐）
+```text
+gpt-5.3-codex (high · Fast) │ git:main +2 ~3 ?1 ^1 │ ctx 34% (162k/475k) │ 5h 76% (resets 15:15) │ 7d 52% (resets 12-02 02:40) │ cost $0.42 │ cache:98% · ttft:2.5s · tps:52.4 │ [cmp:1] │ tools:*1/3 (*exec x2, apply_patch) │ skills:2/4 (codebase-design x2, tdd) │ mcps:2/3 (*context7, github) │ agents:*1/2
+```
+
+在外置 ANSI 伴随模式（`codex-hud bar --preset full`）下，112–120 列终端会自动把增强遥测折成平衡双行，并在下方展开逐项明细：
+
+```text
+gpt-5.3-codex (high · Fast) │ git:main +2 ~3 ?1 ^1
+ctx ███░░░░░ 34% (162k/475k) │ 5h 76% (resets 15:15) · 7d 52% (resets 12-02 02:40) │ cost $0.42
+cache:98% · ttft:2.5s · tps:52.4 │ [cmp:1]
+act tools *1/3 · skills 2/4 · mcps 2/3 · agents *1/2
+tools ▸ exec(pnpm verify) · ✓ apply_patch(src/domain/quota.ts) 300ms · ✓ exec(src/render/ansi.ts) 800ms
+skills $codebase-design x2 · $tdd · codex-hud · security-and-hardening
+mcps ▸ context7:query-docs · ✓ github:get_pr · ○ sqlite
+agents ▸ security_audit:reviewer (gpt-5.3-codex) · ✓ test_runner:verifier (gpt-5.3-codex)
+```
+
+- **身份与仓库（`identity`）** — 模型名、推理档位、`Fast` 加速标识（自动隐藏默认 `normal`）、协作模式及无锁 Git 脏状态（`分支 +暂存 ~修改 ?未跟踪 ^领先 v落后`）
+- **用量与遥测（`usage`）** — 随占用变色的有效上下文预算（`used/effectiveWindow`）、5h/7d 剩余配额与 DST 安全的本地重置时间（当日 `(resets HH:MM)`、跨日 `(resets MM-DD HH:MM)`、已过期 `(reset)`）、宿主上报的会话费用（支持离线美元/人民币换算）、单轮缓存命中率（`cache:` 及骤降告警）、上轮首字延迟（`ttft`）、模型解码速度（`tps`，每秒输出 token 数）与状态徽章（`[! Approval]`、`[cmp:N]`、`[cache -Npp]`、`[sessions:N]`）
+- **活动摘要（`activity`）** — 对称的 `已调用/总量` 计数与按「运行中优先 → 调用次数降序」排列的内联名称：按工具名聚合频次的 `tools`（`*exec x2, apply_patch`）、已调用 `skills`（`skills:2/39 (codebase-design x2, tdd)`）、已调用 `mcps`（`mcps:2/5 (*context7, github)`）及 `agents`（`agents:*1/2`）；每类带 12 项安全防爆上限，零调用时仅保留计数不占空间
+- **明细行（`tools`、`skills`、`mcps`、`agents`）** — 伴随 ANSI 模式下按宽度紧凑排布具体工具目标、显式（`$`）/隐式（`~`）/已加载 Skills、已挂载（`○`）与已调用（`▸`/`✓`/`✗`）MCP 以及子代理状态，溢出自动折叠为可点击 OSC 8 `+N more`
+
+### 展示预设
+
+| 预设 | 默认场景 | 包含行模块（`lines`） | 行内片段（`segments`） | 特点 |
+| :--- | :--- | :--- | :--- | :--- |
+| `full` *(默认)* | 原生 MCP / 宽屏 | `identity`、`usage`、`activity`、`tools`、`skills`、`mcps`、`agents` | 全部开启 | 完整遥测与活动展示 |
+| `compact` | 中等宽度终端 | `identity`、`usage`、`activity` | 全部开启 | 紧凑摘要行，行内直接展开已调用工具/Skill/MCP 名称 |
+| `agents` | 多智能体协作 | `identity`、`usage`、`agents`、`tools`、`mcps` | `model`、`git`、`context`、`quota`、`perf`、`badges` | 突出子代理、工具与 MCP 调用 |
+| `minimal` | 窄屏终端 | `identity`、`usage` | `model`、`context`、`quota`、`badges` | 仅模型、上下文、配额与告警徽章 |
+| `zen` | 极简专注 | `usage` | `context`、`quota` | 仅上下文与配额（自动跳过 Git 与 Hooks 采集器） |
+| `supplement` | 外置模式默认 | `identity`、`usage`、`activity`、`tools`、`skills`、`mcps`、`agents` | `git`、`quota`、`perf`、`badges` | 仅补充官方内置底栏缺失指标 |
+
+<details>
+<summary><strong>指标保真度与诚实降级</strong></summary>
+
+| 指标 | 主数据源 | 保真度 | 降级策略 |
+| :--- | :--- | :---: | :--- |
+| **5h / 7d 剩余与重置时间** | MCP `StatuslineState` / Rollout `token_count`（`limit_id="codex"`） | **Exact** | 按精确分钟显示本地 `(resets HH:MM)` / `(resets MM-DD HH:MM)`，已过期显示 `(reset)`；首轮前跨最新 rollout 回退并标陈旧；API Key 无窗口时自动隐藏 |
+| **Context 占用与压缩** | MCP `StatuslineState` / Rollout `token_usage_record` + `token_count` | **Exact** | 屏蔽 `compacted` 后 `input_tokens = 0` 哨兵帧，杜绝 `0%` 闪烁 |
+| **分类 Context Breakdown** | Codex 本地协议未拆分 | **Unavailable** | 诚实省略，绝不虚构分类占比 |
+| **Cache% 与异常告警** | Rollout 单轮用量（MCP 累计值仅作冷启动回退） | **Exact** | 仅在同模型连续 `>=10k` 输入且 5 分钟内跌幅 `>25pp` 时告警；跨压缩与累计值不触发 |
+| **上轮 TTFT** | Rollout `task_complete.time_to_first_token_ms` | **Exact（上轮）** | 测至首个非 reasoning 输出 token；不提供盘中流式 TTFT |
+| **解码速率（`tps`）** | Rollout `item_completed(AgentMessage)` | **Approx（可见文本）** | 强制 `dur_ms >= 200 && tokens >= 16` 屏蔽 1ms flush 极值 |
+| **Tools / MCPs / Skills / Agents** | Rollout 流式事件 + 可选异步 Hook | **Exact**（显式 `$skill`）/ **Approx**（隐式读 `SKILL.md`） | 严禁仅凭 `thread_spawn_edges.status = 'open'` 误判运行中 |
+| **费用（Cost / Credits）** | 仅 MCP `StatuslineState.thread.usage.cost` | **Exact（宿主上报）** | 无内置静态价目表；支持按 `usdToCnyRate` 离线换算人民币 |
+| **`! Approval` 审批提示** | 可选 `PermissionRequest` Hook | **Hooks-Only** | `PostToolUse` / `Stop` / `Interrupt` / `SessionEnd` 自动清除防卡死 |
+
+</details>
+
+## 安装与升级
+
+运行前需要 **Node.js `^22.20.0 || >=24.0.0`**（支持 macOS、Linux、Windows），无需本地克隆或构建。
+
+### 首次安装（官方 Codex Plugin，推荐）
 
 ```bash
 codex plugin marketplace add ifelseboyxx/codex-hud --ref plugin-dist
@@ -39,93 +103,218 @@ codex plugin add codex-hud@codex-hud
 1. 执行 `/experimental` 开启 **Custom status line**。
 2. 执行 `/statusline` -> **Choose a status line provider** -> 选择 **Codex HUD**。
 
-### 方式二：通过 `npm` 安装并注册原生 MCP
+### 升级到最新版
+
+重复运行 `codex plugin marketplace add` 仅会提示已添加（`Marketplace codex-hud is already added`），**不会**拉取 `plugin-dist` 的最新提交。升级请执行：
 
 ```bash
-npm i -g codex-hud
+# 1. 拉取远端最新预构建的 plugin-dist 快照（关键步骤）
+codex plugin marketplace upgrade codex-hud
 
-# 通过官方 Codex CLI 注册全局 MCP（绝不直接修改宿主 TOML 配置）
-codex mcp add codex-hud -- codex-hud-mcp
-# 或直接运行：codex-hud setup --register
+# 2. 刷新已安装插件缓存
+codex plugin add codex-hud@codex-hud
 ```
 
-### 方式三：零实验特性伴随模式（全版本 Codex CLI 可用）
+若第 2 步提示插件已安装而未刷新缓存版本，先移除旧缓存再重新安装：
 
 ```bash
-codex-hud watch                  # 分屏实时监控看板
-codex-hud tmux                   # tmux status-right 状态字符串（默认 supplement 预设）
-codex-hud bar --preset full      # 单帧 ANSI 状态栏
-codex-hud -p                     # 交互式弹窗检查器
-codex-hud snapshot --keybindings # 输出 tmux / Zellij / 终端快捷键模板
+codex plugin remove codex-hud@codex-hud
+codex plugin add codex-hud@codex-hud
 ```
 
-### 可选异步生命周期 Hook（即时 `! Approval` 与亚 5ms 工具态）
+完成后**重启 Codex CLI**，让旧版本的 MCP 子进程退出并拉起最新版（如果执行过 `remove`，进 Codex 后通过 `/statusline` 重新选中 **Codex HUD**）。
+
+<details>
+<summary><strong>进阶选项：源码构建与独立 MCP 注册、可选异步 Hook、健康诊断</strong></summary>
 
 ```bash
-codex-hud wire      # 严格尾部追加 async:true Hook 至 ~/.codex/hooks.json（保留既有信任索引）
-codex-hud unwire    # 仅移除归属当前安装的条目，完整保留用户其他 Hook
+# 方式二：从源码或 GitHub Release 压缩包（codex-hud-vX.Y.Z-plugin.tar.gz）独立安装
+git clone https://github.com/ifelseboyxx/codex-hud.git && cd codex-hud
+pnpm install --frozen-lockfile && pnpm build
+
+# 通过官方 Codex CLI 注册全局 MCP Statusline Provider（绝不手动改写宿主 TOML）
+node dist/cli.mjs setup --register
+node dist/cli.mjs setup --check
+# 或直接注册：codex mcp add codex-hud -- node /path/to/codex-hud/dist/mcp-statusline.mjs
+
+# 可选：尾部追加异步生命周期 Hook（获得即时 `! Approval` 与亚 5ms 工具状态更新）
+codex-hud wire             # 严格尾部追加 async:true Hook 至 ~/.codex/hooks.json
+codex-hud wire --status    # 查看已接入事件与保留的其他 Hook
 ```
 
 执行 `codex-hud wire` 后，请在 Codex CLI 中打开 `/hooks` 审核并批准新增的 Hook。`codex-hud` 严禁使用 `--dangerously-bypass-hook-trust`。
 
-## 预设一览
-
-| 预设 | 默认场景 | 包含行模块 | 特点 |
-| :--- | :--- | :--- | :--- |
-| `full` | 原生 MCP / 宽屏 | `identity`, `usage`, `activity`, `tools`, `skills`, `mcps`, `agents` | 完整遥测与活动明细 |
-| `compact` | 中等宽度终端 | `identity`, `usage`, `activity` | 紧凑摘要行（身份、用量/遥测与活动） |
-| `agents` | 多智能体协作 | `identity`, `usage`, `agents`, `tools`, `mcps` | 突出子代理与工具调用 |
-| `minimal` | 窄屏终端 | `identity`, `usage` | 仅模型、上下文、配额与告警徽章 |
-| `zen` | 极简专注 | `usage` | 仅上下文与配额 |
-| `supplement` | 外置模式默认 | `identity`(git), `usage`(quota/perf/badges), `activity`, `tools`, `skills`, `mcps`, `agents` | 仅补充官方底栏缺失指标 |
-
-## 指标保真度与诚实降级
-
-| 指标 | 主数据源 | 保真度 | 降级策略 |
-| :--- | :--- | :---: | :--- |
-| **5h / 7d 剩余与重置时间** | MCP `StatuslineState` / Rollout `token_count`（`limit_id="codex"`） | **Exact** | 按本地时区显示 `(resets HH:MM)` / `(resets MM-DD HH:MM)`，已过期显示 `(reset)`；首轮前跨最新 rollout 回退并标陈旧；API Key 无窗口时自动隐藏 |
-| **Context 占用与压缩** | MCP `StatuslineState` / Rollout `token_usage_record` + `token_count` | **Exact** | 屏蔽 `compacted` 后 `input_tokens = 0` 哨兵帧，杜绝 `0%` 闪烁 |
-| **分类 Context Breakdown** | Codex 本地协议未拆分 | **Unavailable** | 诚实省略，绝不虚构分类占比 |
-| **Cache% 与异常告警** | Rollout 单轮用量（MCP 累计值仅作冷启动回退） | **Exact** | 仅在同模型连续 `>=10k` 输入且 5 分钟内跌幅 `>25pp` 时告警；跨压缩与累计值不触发 |
-| **上轮 TTFT** | Rollout `task_complete.time_to_first_token_ms` | **Exact（上轮）** | 测至首个非 reasoning 输出 token；不提供盘中流式 TTFT |
-| **解码速率（`tok/s`）** | Rollout `item_completed(AgentMessage)` | **Approx（可见文本）** | 强制 `dur_ms >= 200 && tokens >= 16` 屏蔽 1ms flush 极值 |
-| **Tools / MCPs / Skills / Agents** | Rollout 流式事件 + 可选异步 Hook | **Exact**（显式 `$skill`）/ **Approx**（隐式读 `SKILL.md`） | 严禁仅凭 `thread_spawn_edges.status = 'open'` 误判运行中 |
-| **费用（Cost / Credits）** | 仅 MCP `StatuslineState.thread.usage.cost` | **Exact（宿主上报）** | 无内置静态价目表；支持按 `usdToCnyRate` 离线换算人民币 |
-| **`! Approval` 审批提示** | 可选 `PermissionRequest` Hook | **Hooks-Only** | `PostToolUse` / `Stop` / `Interrupt` / `SessionEnd` 自动清除防卡死 |
-
-## 安全承诺
-
-详见 [SECURITY.md](SECURITY.md)。全仓库由 `pnpm verify` 下的 14 项机器门禁持续守卫：
-
-- **零凭据与零网络**：全量 `src/` 静态 AST 封禁所有网络模块、`fetch`、`WebSocket`、系统钥匙串命令，以及 `auth.json`、`config.toml`、`shell_snapshots`、`app-server`/`ipc` socket。
-- **Codex Home 热路径零写入**：所有配置、缓存、锁与快照均保存在 `~/.codex/` 之外的私有 **Hud Home**（`0o700` 目录 / `0o600` 文件）；受限 `state_<N>.sqlite`（`<= 32 MiB`）仅通过隔离 `/tmp` `0o700` 快照拷贝读取（兼容 WAL 与 `DELETE` `-journal`），绝不在宿主目录遗留 `-shm`/`-wal`。
-- **边界隐私投影**：原始 prompt、`tool_input`、`tool_response`、文件 diff 与助手正文在解析边界流式丢弃，绝不落盘或输出。
-
-## 常用命令
-
 ```bash
-codex-hud mcp-statusline      # 启动原生 stdio MCP Statusline Provider
-codex-hud watch [options]     # 实时分屏伴随监控看板
-codex-hud bar [options]       # 单帧 ANSI 状态栏
-codex-hud tmux [options]      # tmux 专属转义状态栏（# -> ##）
-codex-hud snapshot [options]  # 完整活动快照、--sessions、--markdown --write、--keybindings 或 -p 弹窗
-codex-hud preview [options]   # 离线确定性预览（--preset、--all、--surface）
-codex-hud configure [options] # --show、--preset、--set k=v、--reset、--fields、-i 交互配置
-codex-hud setup [options]     # 官方 `codex mcp add/remove/list` 注册助手与插件安装指引
-codex-hud wire / unwire       # 尾部追加或按归属安全移除可选异步 Hook（--status）
-codex-hud doctor [--json]     # 隔离只读环境、宿主契约与权限自检
-codex-hud clean [--all]       # 清理 Hud Home 过期或全部自有缓存快照
+# 运行隔离只读环境、宿主契约与目录权限自检
+codex-hud doctor
+codex-hud doctor --json
 ```
 
-## 本地开发
+</details>
+
+## 溢出检视
+
+需要查看完整工具目标、全部已加载 Skills（含未调用项）、全部已挂载 MCP 服务或子代理详情时，可以通过以下三条通道无损检视：
+
+- **实时看板与交互弹层（`S4`）** — `codex-hud watch` 启动分屏监控看板；`codex-hud -p` 打开备用屏交互弹层（`Tab` / `1-5` 切页签，`j`/`k` 滚动，`r` 刷新，`q` 退出）。
+- **OSC 8 超链接快照（`S5`）** — 为 `codex-hud bar` 传入 `--snapshot-link`（或执行 `codex-hud snapshot --markdown --write`），按去墙钟 `contentDigest` 惰性写入 Hud Home 缓存下的 `0o600` Markdown 报告。
+- **对话内 MCP 摘要工具（`codex_hud_statusline`）** — 直接调用只读 MCP 工具 `codex_hud_statusline`，返回不受终端列宽裁剪的有界多行纯文本摘要（每类最多 12 项）。
+
+```bash
+# 实时伴随监控看板（全版本 Codex CLI 适用，无需开启实验特性）
+codex-hud watch
+codex-hud watch --preset full --interval 1000
+
+# 交互式弹窗检查器与会话列表
+codex-hud -p
+codex-hud snapshot --sessions
+codex-hud snapshot --thread <会话ID> --markdown --write
+
+# 单帧 ANSI 状态栏、tmux 状态字符串与终端快捷键模板
+codex-hud bar --preset full --snapshot-link
+codex-hud tmux                                # 默认 supplement 预设（强制 # -> ## 转义）
+codex-hud snapshot --keybindings              # 输出 tmux / Zellij / 分屏终端快捷键模板
+```
+
+## 配置与自定义
+
+所有用户配置均存放在 `Codex Home` 之外的私有 **Hud Home**：`~/.config/codex-hud/hud-config.json`（支持 `XDG_CONFIG_HOME`；Windows 下为 `%APPDATA%\codex-hud\hud-config.json`）。
+
+```bash
+# 离线确定性预览不同预设、端面与终端宽度下的布局
+codex-hud preview --preset full
+codex-hud preview --all
+codex-hud preview --surface uitree --preset compact
+codex-hud preview --width 76
+
+# 启动双层交互式 TUI 配置器（第 1 层预设与实时预览，第 2 层行/片段与参数编辑）
+codex-hud configure -i
+
+# 查看当前生效配置或列出全部配置键
+codex-hud configure --show
+codex-hud configure --fields
+
+# 切换预设或修改单项配置（--set 可重复传入）
+codex-hud configure --preset compact
+codex-hud configure --set lines=identity,usage,activity --set segments=model,git,context,quota,perf,badges
+codex-hud configure --set costCurrency=cny --set usdToCnyRate=7.25
+codex-hud configure --set narrowBreakpoint=90 --set maxItemsPerLine=6
+
+# 重置为默认 full 配置
+codex-hud configure --reset
+```
+
+<details>
+<summary><strong>全部配置项一览</strong></summary>
+
+| 配置键 | 类型 / 取值 | 默认值 | 说明 |
+| :--- | :--- | :---: | :--- |
+| `preset` | `full` \| `compact` \| `agents` \| `minimal` \| `zen` \| `supplement` | `full` | 基础布局预设，用于初始化 `lines` 与 `segments`。 |
+| `lines` | `identity`、`usage`、`activity`、`tools`、`skills`、`mcps`、`agents` 的有序列表 | `full` 行序列 | 启用的行模块与渲染顺序；宽度低于 `narrowBreakpoint` 时自动收束为前 3 行。 |
+| `segments` | `model`、`git`、`context`、`quota`、`cost`、`perf`、`badges` 的有序列表 | 全部开启 | 控制 `identity` 与 `usage` 中的行内片段开关。 |
+| `colorMode` | `auto` \| `truecolor` \| `ansi16` \| `none` | `auto` | 终端色彩模式（自动遵循 `NO_COLOR` 与 `TERM=dumb`）。 |
+| `showTitle` | `boolean` | `true` | 是否在检查器与 Markdown 快照中显示净化后的会话标题。 |
+| `osc8Links` | `boolean` | `true` | 是否在外置 ANSI 终端输出 OSC 8 可点击文件链接（SSH / `NO_COLOR` 下自动关闭）。 |
+| `costCurrency` | `usd` \| `cny` | `usd` | 宿主上报 USD 会话费用的显示币种。 |
+| `usdToCnyRate` | 数值 `0.01..1000` | `7.2` | `costCurrency` 为 `cny` 时使用的纯离线美元兑人民币汇率。 |
+| `maxItemsPerLine` | 整数 `1..12` | `4` *(随预设)* | 伴随明细行触发 `+N more` 折叠前单行最多显示的条目数。 |
+| `narrowBreakpoint` | 整数 `40..160` | `80` | 触发窄屏紧凑布局的终端列宽阈值。 |
+| `refreshMs` | 整数 `250..10000` | `1000` | `codex-hud watch` 模式的刷新间隔（毫秒）。 |
+| `staleAfterSec` | 整数 `60..86400` | `1800` | 未刷新的配额快照被标记为陈旧的超时秒数。 |
+
+</details>
+
+## 卸载
+
+移除插件前建议先切回官方内置状态栏并回收可选 Hook，避免 Codex 调用已删除的脚本路径。
+
+### 推荐干净卸载步骤
+
+```bash
+# 1. 在 Codex CLI 内执行 `/statusline` 切回内置状态栏（或关闭 Custom status line）
+
+# 2. 若曾执行过 `codex-hud wire`，按归属移除 Hook 并清理 Hud Home 缓存
+codex-hud unwire
+codex-hud clean --all
+
+# 3. 卸载 Codex 插件（并按需移除插件市场源）
+codex plugin remove codex-hud@codex-hud
+codex plugin marketplace remove codex-hud
+```
+
+若是通过 `codex mcp add` 手动注册的独立 MCP 服务，执行 `codex-hud setup --remove`（内部调用 `codex mcp remove codex-hud`）即可卸载。
+
+如需**零残留彻底清理**，额外删除私有 Hud Home 目录：
+
+```bash
+rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/codex-hud" "${XDG_CACHE_HOME:-$HOME/.cache}/codex-hud"
+```
+
+### 文件清理范围
+
+| 路径 / 项目 | 默认卸载（`unwire` + `clean --all` + `plugin remove`） | 零残留清理 |
+| :--- | :---: | :---: |
+| Codex 插件缓存与市场源（`codex-hud@codex-hud`） | 清理 | 清理 |
+| `~/.codex/hooks.json` 中归属本安装的 Hook（仅曾执行 `wire` 时存在） | 清理 *(完整保留用户其他 Hook)* | 清理 *(完整保留用户其他 Hook)* |
+| `~/.cache/codex-hud/` 下的缓存、Hook 状态与快照 | 清理 | 清理 |
+| `~/.config/codex-hud/hud-config.json` 用户配置 | 保留 | 清理 |
+| `~/.codex/auth.json`、`config.toml`、会话记录与 SQLite 数据库 | 从未修改 | 从未修改 |
+
+## 工作原理
+
+`codex-hud` 将 Codex CLI 的实时 MCP `StatuslineState`（原生模式下）与严格只读的本地 Rollout 流、隔离 SQLite 快照副本、无锁 Git 状态及可选异步 Hook 状态融合，由单一纯函数 `SnapshotViewModel` 驱动全部 5 个渲染面，保证跨端面计数与顺序完全一致。
+
+```text
+ Codex MCP StatuslineState (<20 ms) ──┐
+ 本地 Rollout + 隔离 SQLite 副本    ──┼──> 共享采集与 SnapshotViewModel ──> S1 MCP UiTree / S2 ANSI / S3 tmux / S4 检查器 / S5 Markdown
+ 无锁 Git + 可选异步 Hooks          ──┘                                     （对 Codex Home 严格只读）
+```
+
+| 端面 | 入口 / 命令 | 呈现方式 |
+| :--- | :--- | :--- |
+| **`S1` 原生 MCP `UiTree`** | `codex-hud-mcp` / `codex-hud mcp-statusline` | Stdio JSON-RPC 2.0 `ui://codex-hud/footer`（`<20ms` 纯内存直出，自动适配 v1/v2） |
+| **`S2` 外置 ANSI 状态栏** | `codex-hud bar` | 单帧或 `--single-line` ANSI 输出，支持 `--snapshot-link` |
+| **`S3` tmux 状态栏** | `codex-hud tmux` | 单行 `status-right` 输出，全量外源字段强制 `# -> ##` 转义 |
+| **`S4` Watch 与弹层检查器** | `codex-hud watch` / `codex-hud -p` | 实时多页签终端看板与备用屏交互弹层 |
+| **`S5` OSC 8 Markdown 快照** | `codex-hud snapshot --markdown --write` | 写入 Hud Home 缓存的 `0o600` 摘要门控 Markdown 文件 |
+
+更详细的分层契约与宿主协议参见 [docs/architecture.md](docs/architecture.md) 与 [docs/host-contracts.md](docs/host-contracts.md)。
+
+## 安全与可靠性
+
+完整威胁模型见 [SECURITY.md](SECURITY.md)。每次提交与发布均受 `pnpm verify` 下的 **14 项机器门禁**守卫：
+
+- **零凭据与零网络** — 全量 `src/` 静态 AST 封禁所有网络模块、`fetch`、`WebSocket`、系统钥匙串命令，以及 `auth.json`、`config.toml`、`shell_snapshots`、`.codex-global-state.json` 与 `app-server`/`ipc` socket
+- **零运行时依赖** — 构建为独立无外部依赖的 ESM/类型产物（`dist/cli.mjs`、`dist/mcp-statusline.mjs`、`dist/index.mjs`、`dist/index.d.mts`），仅使用 Node.js 标准库；`main` 分支永不提交 `dist/`（[ADR-0001](docs/adr/0001-keep-dist-off-main-use-plugin-dist.md)）
+- **Codex Home 热路径严格只读** — 所有自有状态集中写入 `0o700`/`0o600` 私有 **Hud Home**；受限 `state_<N>.sqlite`（`<= 32 MiB`）严格通过隔离 `/tmp` `0o700` 快照拷贝读取（兼容 WAL 与 `DELETE` `-journal`），绝不在 `~/.codex/` 遗留 `-shm`/`-wal`
+- **防注入、隐私投影与 `#62629` 免疫** — 外源文本统一剥离 ANSI/OSC/C0/C1/双向控制符（`sanitizeTerminalText`），tmux 强制转义 `# -> ##`，解析边界流式丢弃原始 prompt 与工具载荷，`UiTree` 严守 `serde(deny_unknown_fields)` 与硬上限，`resources/read` 异常自动降级永不返回 JSON-RPC error
+
+## 开发与验证
 
 ```bash
 pnpm install --frozen-lockfile
-pnpm verify
+pnpm check:fast          # 快速代码检查、格式校验与 14 项架构/安全门禁
+pnpm verify              # 全量检查、类型校验、门禁、构建、产物核验与测试套件
+pnpm preview:svg         # 重新生成确定性的 assets/preview.svg
+pnpm release verify-tag v0.2.0
 ```
 
-架构与规范文档参见 [docs/architecture.md](docs/architecture.md)、[docs/host-contracts.md](docs/host-contracts.md)、[CODING_STANDARDS.md](CODING_STANDARDS.md) 与 [CONTRIBUTING.md](CONTRIBUTING.md)。
+`pnpm verify` 依次执行 `oxlint --type-aware --deny-warnings`、`oxfmt --check`、`tsc --noEmit`、`scripts/validate-all.mts`（14 项结构与安全 AST 门禁）、Vite 8 + Rolldown 构建、`dist:check` 以及隔离环境的 `node --test` 套件（零警告门禁）。
 
-## 开源许可
+如需在不触碰日常 Codex 环境的前提下隔离演练，可设置 `CODEX_HOME=<临时目录>/.codex`、`XDG_CONFIG_HOME=<临时目录>/config` 与 `XDG_CACHE_HOME=<临时目录>/cache`。
 
-[MIT](LICENSE)
+更多规范见 [docs/architecture.md](docs/architecture.md)、[docs/host-contracts.md](docs/host-contracts.md)、[CODING_STANDARDS.md](CODING_STANDARDS.md)、[CONTRIBUTING.md](CONTRIBUTING.md) 与 [RELEASING.md](RELEASING.md)。
+
+## 许可证
+
+[MIT](LICENSE)。
+
+## Star 历史
+
+<a href="https://star-history.com/#ifelseboyxx/codex-hud&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=ifelseboyxx/codex-hud&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=ifelseboyxx/codex-hud&type=Date&theme=light" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=ifelseboyxx/codex-hud&type=Date" />
+  </picture>
+</a>
