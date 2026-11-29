@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.3.0] - 2026-11-29
+
+### Added
+
+- **Session Duration (`◷`)**: Added `duration` inline segment (`◷ <1m` / `◷ 2m` / `◷ 10h 35m` / `◷ 2d 4h`) sourced from the already-read 4 KiB rollout prefix (`session_meta.timestamp`), rollout filename / SQLite `created_at`, and MCP first-seen cold-start fallback.
+- **Workspace Folder + Compact Git & Stash Flags**: Rendered workspace folder name alongside `git:(branch flags ↑↓)` (`codex-hud git:(main +!?$ ↑1)`) with `--show-stash` support in non-locking Git collection.
+- **Quota Countdown & Depletion Pace Forecast**: Restored `QuotaPaceForecast` across all 5 surfaces (`5h: 76% left (3h15m) | 7d: 42% left (4d7h · ~0% 1d23h)`, `(reset)` when expired, omitting parens at `100%`).
+
+### Changed
+
+- **Unified `agy-hud`-Aligned Visual Styling across 5 Surfaces**: Added bracketed model capsule with effort-tier glyphs (`[model ◕ high]`), aligned performance capsule (`52.4 token/s · TTFT 2.5s · Cache 98%`), added 10-cell color-coded `Context █░░░░░░░░░ % (used/window)` bar on MCP `UiTree` (v1 & v2), ANSI, tmux, Inspector, and Markdown, and upgraded activity icons (`◐`/`✓`/`✗`) and `×N` call frequencies (preserving `(!N)` failure counts even while a tool is also running).
+- **Compact `UiTree` Node Budget**: Merged adjacent metadata/separator nodes in `renderMcpUiTree` so even high-load 12-tool + 5-badge + dual-ETA layouts remain safely below Codex CLI's 256-node cap without clipping trailing categories.
+
+### Removed / Breaking (pre-1.0)
+
+- **SDK & Config Notes**: Removed `TimezoneOffsetResolver`, `SnapshotViewModelOptions`, `ResolvedQuotaWindow.resetLabel`, and `RuntimeContext.utcOffsetMinutes` in favor of relative quota countdowns and depletion pace ETA; expanded `RawGitState` with `deleted`, `renamed`, `conflicted`, and `stash` counts. Users with an existing customized `hud-config.json` from `v0.2.0` can run `codex-hud configure --preset full` (or add `duration` to `segments`) to enable `◷` session duration.
+
 ## [v0.2.0] - 2026-11-29
 
 ### Added
