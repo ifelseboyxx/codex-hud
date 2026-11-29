@@ -81,29 +81,31 @@ void describe('domain core algorithms', () => {
     assert.equal(minimalEff.requiredCollectors.has('hooks'), true);
   });
 
-  void it('computes quota windows, local reset labels across timezones and DST, and expired clamping', () => {
+  void it('formats quota reset labels at exact local minute without rounding across midnight', () => {
     const nowMs = Date.parse('2026-11-28T12:00:00.000Z');
-    const nowSec = nowMs / 1000;
-    const resolvedUtc = resolveQuotaState(
+    const exactMidnightEdgeSec = Date.parse('2026-11-28T23:59:45.000Z') / 1000;
+    const nextDayEarlySec = Date.parse('2026-11-29T00:00:29.000Z') / 1000;
+    const resolved = resolveQuotaState(
       {
         limitId: 'codex',
-        primary: { usedPercent: 60, windowMinutes: 300, resetsAtSec: nowSec + 11_699 },
-        secondary: { usedPercent: 40, windowMinutes: 10_080, resetsAtSec: nowSec - 60 },
+        primary: { usedPercent: 60, windowMinutes: 300, resetsAtSec: exactMidnightEdgeSec },
+        secondary: { usedPercent: 40, windowMinutes: 10_080, resetsAtSec: nextDayEarlySec },
         observedAtMs: nowMs - 5000,
         isCrossSessionFallback: false,
       },
       nowMs,
       1800,
     );
-    assert.ok(resolvedUtc !== null);
-    assert.equal(resolvedUtc.windows.length, 2);
-    assert.equal(resolvedUtc.windows[0]?.remainingPercent, 40);
-    assert.equal(resolvedUtc.windows[0]?.resetLabel, '15:15');
-    assert.equal(resolvedUtc.windows[0]?.windowExpired, false);
-    assert.equal(resolvedUtc.windows[1]?.windowExpired, true);
-    assert.equal(resolvedUtc.windows[1]?.resetLabel, null);
+    assert.ok(resolved !== null);
+    assert.equal(resolved.windows[0]?.remainingPercent, 40);
+    assert.equal(resolved.windows[0]?.resetLabel, '23:59');
+    assert.equal(resolved.windows[0]?.windowExpired, false);
+    assert.equal(resolved.windows[1]?.resetLabel, '11-29 00:00');
+  });
 
-    // Same-day and cross-day formatting with UTC+8 (+480) and DST offset transition (-240 -> -300).
+  void it('formats quota reset labels across positive offsets and DST transitions', () => {
+    const nowMs = Date.parse('2026-11-28T12:00:00.000Z');
+    const nowSec = nowMs / 1000;
     const resolvedCst = resolveQuotaState(
       {
         limitId: 'codex',
@@ -119,14 +121,13 @@ void describe('domain core algorithms', () => {
     assert.equal(resolvedCst?.windows[0]?.resetLabel, '23:15');
     assert.equal(resolvedCst?.windows[1]?.resetLabel, '12-02 10:40');
 
-    // Midnight rollover across local date boundary + DST offset shift at reset timestamp.
     const dstNowMs = Date.parse('2026-11-01T01:30:00.000Z');
     const dstResetSec = Date.parse('2026-11-01T07:30:00.000Z') / 1000;
     const resolvedDst = resolveQuotaState(
       {
         limitId: 'codex',
         primary: { usedPercent: 10, windowMinutes: 300, resetsAtSec: dstResetSec },
-        secondary: { usedPercent: 10, windowMinutes: 10_080, resetsAtSec: null },
+        secondary: null,
         observedAtMs: dstNowMs,
         isCrossSessionFallback: false,
       },
@@ -134,10 +135,27 @@ void describe('domain core algorithms', () => {
       1800,
       (atMs) => (atMs < Date.parse('2026-11-01T06:00:00.000Z') ? -240 : -300),
     );
-    // 01:30Z at UTC-4 is 10-31 21:30; 07:30Z at UTC-5 is 11-01 02:30 (different local day).
     assert.equal(resolvedDst?.windows[0]?.resetLabel, '11-01 02:30');
-    assert.equal(resolvedDst?.windows[1]?.resetLabel, null);
-    assert.equal(resolvedDst?.windows[1]?.windowExpired, false);
+  });
+
+  void it('marks expired quota windows and omits reset label when resetsAtSec is missing or out of bounds', () => {
+    const nowMs = Date.parse('2026-11-28T12:00:00.000Z');
+    const nowSec = nowMs / 1000;
+    const resolved = resolveQuotaState(
+      {
+        limitId: 'codex',
+        primary: { usedPercent: 40, windowMinutes: 300, resetsAtSec: nowSec - 60 },
+        secondary: { usedPercent: 10, windowMinutes: 10_080, resetsAtSec: null },
+        observedAtMs: nowMs,
+        isCrossSessionFallback: false,
+      },
+      nowMs,
+      1800,
+    );
+    assert.equal(resolved?.windows[0]?.windowExpired, true);
+    assert.equal(resolved?.windows[0]?.resetLabel, null);
+    assert.equal(resolved?.windows[1]?.windowExpired, false);
+    assert.equal(resolved?.windows[1]?.resetLabel, null);
   });
 
   void it('detects single-request cache anomalies while suppressing compaction and cumulative fallback', () => {
@@ -219,7 +237,7 @@ void describe('domain core algorithms', () => {
     assert.equal(buildSnapshotViewModel({ ...base, serviceTier: 'priority' }, cfg, 2000).model.serviceTier, 'Fast');
   });
 
-  void it('aggregates tool call frequencies by name and tracks invoked vs mounted MCPs', () => {
+  void it('aggregates tool call frequencies by name sorted by running status then call count', () => {
     const activity = aggregateSessionActivity({
       tools: [
         {
@@ -268,6 +286,26 @@ void describe('domain core algorithms', () => {
           durationMs: 100,
         },
       ],
+      skills: [],
+      mcps: [],
+      agents: [],
+      loadedMcpServers: [],
+      loadedSkills: [],
+    });
+
+    assert.deepEqual(
+      activity.toolFrequencies.map((t) => [t.name, t.totalCount, t.runningCount, t.failedCount]),
+      [
+        ['apply_patch', 1, 1, 0],
+        ['exec', 3, 0, 1],
+        ['read_file', 1, 0, 0],
+      ],
+    );
+  });
+
+  void it('tracks invoked vs loaded skills and invoked vs mounted MCPs sorted by frequency', () => {
+    const activity = aggregateSessionActivity({
+      tools: [],
       skills: [
         { name: 'tdd', source: 'explicit', invokedCount: 1, lastUsedAtMs: 500 },
         { name: 'code-review', source: 'implicit', invokedCount: 3, lastUsedAtMs: 400 },
@@ -310,22 +348,10 @@ void describe('domain core algorithms', () => {
     assert.equal(activity.summary.skillsLoaded, 3);
     assert.equal(activity.summary.mcpsInvoked, 2);
     assert.equal(activity.summary.mcpsMounted, 4);
-
-    // Running tools come first, then highest total call frequency.
-    assert.deepEqual(
-      activity.toolFrequencies.map((t) => [t.name, t.totalCount, t.runningCount, t.failedCount]),
-      [
-        ['apply_patch', 1, 1, 0],
-        ['exec', 3, 0, 1],
-        ['read_file', 1, 0, 0],
-      ],
-    );
-    // Invoked skills sort by frequency descending ahead of loaded-only skills.
     assert.deepEqual(
       activity.skills.map((s) => s.name),
       ['code-review', 'tdd', 'unused-skill'],
     );
-    // Completed MCPs sort by call count descending ahead of mounted-only servers.
     assert.deepEqual(
       activity.mcps.map((m) => [m.server, m.callCount]),
       [

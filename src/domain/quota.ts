@@ -90,8 +90,8 @@ function formatQuotaResetLabel(
   if (!isFiniteNum(resetsAtSec) || resetsAtSec <= 0 || resetsAtSec > MAX_VALID_EPOCH_SEC) {
     return null;
   }
-  const roundedResetMs = Math.round(resetsAtSec / 60) * 60_000;
-  const resetParts = toShiftedUtcParts(roundedResetMs, utcOffsetMinutes(roundedResetMs));
+  const resetMs = resetsAtSec * 1000;
+  const resetParts = toShiftedUtcParts(resetMs, utcOffsetMinutes(resetMs));
   const nowParts = toShiftedUtcParts(nowMs, utcOffsetMinutes(nowMs));
   if (resetParts === null || nowParts === null) return null;
 

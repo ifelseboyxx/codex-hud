@@ -231,7 +231,7 @@ export function renderMcpUiTree(vm: SnapshotViewModel): UiTreeNode | null {
     } else if (lineId === 'activity') {
       const items = buildActivityChildren(vm);
       if (items.length > 0) rows.push(items);
-    } else if (!hasActivitySummary || useV2) {
+    } else if (!hasActivitySummary) {
       const items = buildDetailLineChildren(vm, lineId);
       if (items.length > 0) rows.push(items);
     }
@@ -259,4 +259,44 @@ export function renderMcpUiTree(vm: SnapshotViewModel): UiTreeNode | null {
     children: interleaveSeparators(flat),
   };
   return enforceUiTreeCaps(root);
+}
+
+function extractUiNodeText(node: UiTreeNode | null): string {
+  if (node === null) return '';
+  if (typeof node === 'string') return node;
+  if (node.type === 'badge') return node.children[0];
+  if (node.type === 'text' || node.type === 'link') {
+    return node.children.map((child) => extractUiNodeText(child)).join('');
+  }
+  if (node.type === 'col') {
+    return node.children.map((child) => extractUiNodeText(child)).join('\n');
+  }
+  const sep = ' '.repeat(Math.max(0, node.props.gap));
+  return node.children.map((child) => extractUiNodeText(child)).join(sep);
+}
+
+export function renderPlainStatuslineSummary(vm: SnapshotViewModel): string {
+  const hasActivitySummary = vm.enabledLines.includes('activity');
+  const lines: string[] = [];
+
+  for (const lineId of vm.enabledLines) {
+    if (lineId === 'identity') {
+      const items = buildIdentityChildren(vm).map((n) => extractUiNodeText(n));
+      if (items.length > 0) lines.push(items.join(' │ '));
+    } else if (lineId === 'usage') {
+      const usageItems = buildUsageChildren(vm).map((n) => extractUiNodeText(n));
+      if (usageItems.length > 0) lines.push(usageItems.join(' │ '));
+      const enhancedItems = buildEnhancedUsageChildren(vm, false).map((n) => extractUiNodeText(n));
+      if (enhancedItems.length > 0) lines.push(enhancedItems.join(' │ '));
+    } else if (lineId === 'activity') {
+      for (const cat of buildActivitySummaryCategories(vm)) {
+        lines.push(cat.detailList !== null ? `${cat.header} ${cat.detailList}` : cat.header);
+      }
+    } else if (!hasActivitySummary) {
+      const items = buildDetailLineChildren(vm, lineId).map((n) => extractUiNodeText(n));
+      if (items.length > 0) lines.push(items.join(' │ '));
+    }
+  }
+
+  return lines.join('\n');
 }

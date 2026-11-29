@@ -341,4 +341,94 @@ void describe('PARITY-01 & T-09: MCP statusline protocol, <20ms hot read, <200ms
       await server.closed;
     }
   });
+
+  void it('returns unclipped 12-item invoked activity summary from tools/call without idle clutter', async () => {
+    const stdin = new PassThrough();
+    const outChunks: string[] = [];
+    const nowMs = Date.parse('2026-11-29T02:00:00.000Z');
+    const ctx = createRuntimeContext({
+      stdin,
+      stdout: {
+        write(chunk: string): boolean {
+          outChunks.push(chunk);
+          return true;
+        },
+      } as unknown as NodeJS.WriteStream,
+      nowMs: () => nowMs,
+      utcOffsetMinutes: () => 480,
+    });
+
+    const longSkills = Array.from({ length: 13 }, (_, idx) => ({
+      name: `skill-${String(idx + 1).padStart(2, '0')}-${'x'.repeat(28)}`,
+      source: 'explicit' as const,
+      invokedCount: 1,
+      lastUsedAtMs: nowMs - idx * 1000,
+    }));
+
+    const adapter = createMcpEnrichedAdapter({
+      id: 'long-activity-source',
+      collect() {
+        return createEmptySessionState('passive');
+      },
+      async collectAsync() {
+        return {
+          ...createEmptySessionState('passive'),
+          threadId: 'thread-budget-test',
+          cwd: '/tmp/no-repo-here',
+          skills: longSkills,
+          loadedSkills: [...longSkills.map((s) => s.name), 'idle-unused-skill'],
+          mcps: [
+            {
+              id: 'm1',
+              server: 'agy-fast',
+              tool: 'batch_search',
+              status: 'completed',
+              startedAtMs: nowMs - 200,
+              completedAtMs: nowMs - 100,
+              durationMs: 100,
+            },
+          ],
+          loadedMcpServers: ['agy-fast', 'idle-mounted-mcp'],
+        };
+      },
+    });
+
+    const server = createMcpStatuslineServer(ctx, { adapter, enrichmentIntervalMs: 200 });
+    try {
+      const send = (req: Record<string, unknown>): Record<string, unknown> => {
+        stdin.write(`${JSON.stringify(req)}\n`);
+        return JSON.parse((outChunks[outChunks.length - 1] ?? '').trim()) as Record<string, unknown>;
+      };
+
+      send({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'resources/read',
+        params: { uri: STATUSLINE_RESOURCE_URI, _meta: sampleStatuslineMeta('0.172.0') },
+      });
+      await new Promise((r) => setTimeout(r, 30));
+      send({
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'resources/read',
+        params: { uri: STATUSLINE_RESOURCE_URI, _meta: sampleStatuslineMeta('0.172.0') },
+      });
+
+      const callResp = send({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: STATUSLINE_TOOL_NAME } });
+      const callText = (callResp.result as { content: Array<{ text: string }> }).content[0]?.text ?? '';
+
+      assert.ok(callText.includes('gpt-5.3-codex'), `missing model in tools/call:\n${callText}`);
+      assert.ok(callText.includes('skills:13/14 ('), `missing skills:13/14 in tools/call:\n${callText}`);
+      assert.ok(callText.includes(longSkills[11]!.name), `12th long skill was clipped in tools/call:\n${callText}`);
+      assert.ok(callText.includes(', +1)'), `missing +1 overflow marker in tools/call:\n${callText}`);
+      assert.equal(callText.includes('…'), false, `unexpected width ellipsis clipping in tools/call:\n${callText}`);
+      assert.equal(callText.includes('idle-unused-skill'), false, `leaked idle skill in tools/call:\n${callText}`);
+      assert.equal(callText.includes('idle-mounted-mcp'), false, `leaked idle MCP in tools/call:\n${callText}`);
+      assert.ok(callText.length <= 4096, `tools/call summary exceeded concise bound: ${callText.length}`);
+    } finally {
+      server.close();
+      stdin.end();
+      await server.closed;
+    }
+  });
 });

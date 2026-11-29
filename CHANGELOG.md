@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Local Quota Reset Times**: Added DST-safe local reset timestamps formatted from `resets_at` across all 5 rendering surfaces (`(resets HH:MM)` on the same local day, `(resets MM-DD HH:MM)` on another day, or `(reset)` when expired), powered by pure `utcOffsetMinutes` timezone offset injection via `RuntimeContext` and `SnapshotViewModelOptions`.
-- **Invoked Activity Visibility & Tool Frequencies**: Added `ActivitySummary.mcpsInvoked` (symmetric `mcps:invoked/mounted` alongside `skills:invoked/loaded`) and `AggregatedActivity.toolFrequencies` (per-tool call frequency sorted by running status then call count). Native MCP statusline (`S1`) and `compact` ANSI views now inline all invoked tool frequencies, invoked skills, and invoked MCP servers with call counts (up to a 12-item safety cap, omitting idle loaded/mounted entries), and `codex_hud_statusline` `tools/call` returns an unclipped multi-line plain-text breakdown.
+- **Invoked Activity Visibility & Tool Frequencies**: Added `ActivitySummary.mcpsInvoked` (symmetric `mcps:invoked/mounted` alongside `skills:invoked/loaded`) and `AggregatedActivity.toolFrequencies` (per-tool call frequency sorted by running status then call count). Native MCP statusline (`S1` v1/v2) and `compact` ANSI views now inline invoked tool frequencies, invoked skills, and invoked MCP servers with call counts (up to a 12-item safety cap, omitting idle loaded/mounted entries), and `codex_hud_statusline` `tools/call` returns a bounded multi-line plain-text summary without horizontal column clipping.
 
 ### Changed
 

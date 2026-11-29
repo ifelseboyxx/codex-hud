@@ -12,9 +12,12 @@ import type { HudConfig } from '../domain/schema.ts';
 import type { SessionState } from '../domain/session-state.ts';
 import { buildSnapshotViewModel } from '../domain/view-model.ts';
 import type { RuntimeContext } from '../platform/runtime-context.ts';
-import { stripAnsi } from '../render/ansi.ts';
-import { renderAnsiBar } from '../render/surfaces/ansi-bar.ts';
-import { createFallbackUiTree, renderMcpUiTree, type UiTreeNode } from '../render/surfaces/mcp-uitree.ts';
+import {
+  createFallbackUiTree,
+  renderMcpUiTree,
+  renderPlainStatuslineSummary,
+  type UiTreeNode,
+} from '../render/surfaces/mcp-uitree.ts';
 import { createMcpEnrichedAdapter, type McpEnrichedTelemetryAdapter } from './enriched-adapter.ts';
 import { decodeStatuslineState } from './state-codec.ts';
 import { startStdioRpcServer, type StdioRpcServerHandle } from './stdio-rpc.ts';
@@ -111,13 +114,9 @@ export function createMcpStatuslineServer(
   const renderPlainToolSummary = (): string => {
     try {
       if (lastMergedState === null) return 'codex-hud: waiting for active session statusline state.';
-      const expandedConfig: HudConfig = {
-        ...cachedConfig,
-        maxItemsPerLine: Math.max(cachedConfig.maxItemsPerLine, 12),
-      };
-      const eff = resolveEffectiveConfig(expandedConfig, { detectedColorMode: 'none', termWidth: 160 });
+      const eff = resolveEffectiveConfig(cachedConfig, { detectedColorMode: 'none' });
       const vm = buildSnapshotViewModel(lastMergedState, eff, ctx.nowMs(), { utcOffsetMinutes: ctx.utcOffsetMinutes });
-      const text = stripAnsi(renderAnsiBar(vm));
+      const text = renderPlainStatuslineSummary(vm);
       return text.length > 0 ? text : 'codex-hud: active session idle.';
     } catch {
       return 'codex-hud: status summary unavailable.';

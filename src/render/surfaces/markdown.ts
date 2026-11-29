@@ -2,6 +2,7 @@ import { formatCompactTokens, formatDurationMs } from '../../domain/telemetry.ts
 import { sanitizeTerminalText } from '../../domain/text.ts';
 import type { SnapshotViewModel } from '../../domain/view-model.ts';
 import { resolveMarkdownFileTargetLink } from '../file-link.ts';
+import { formatInvokedTotal } from '../lines/activity.ts';
 import { formatQuotaResetSuffix } from '../lines/usage.ts';
 
 export interface MarkdownSnapshotOptions {
@@ -178,10 +179,7 @@ export function renderMarkdownSnapshot(
   }
 
   if (hasActivity || vm.enabledLines.includes('skills')) {
-    const skillCount =
-      vm.activity.summary.skillsInvoked > 0
-        ? `${vm.activity.summary.skillsInvoked}/${vm.activity.skills.length}`
-        : `${vm.activity.skills.length}`;
+    const skillCount = formatInvokedTotal(vm.activity.summary.skillsInvoked, vm.activity.skills.length);
     pushBoth(`## Skills (${skillCount})`);
     pushBoth('');
     if (vm.activity.skills.length === 0) {
@@ -195,10 +193,7 @@ export function renderMarkdownSnapshot(
   }
 
   if (hasActivity || vm.enabledLines.includes('mcps')) {
-    const mcpCount =
-      vm.activity.summary.mcpsInvoked > 0
-        ? `${vm.activity.summary.mcpsInvoked}/${vm.activity.mcps.length}`
-        : `${vm.activity.mcps.length}`;
+    const mcpCount = formatInvokedTotal(vm.activity.summary.mcpsInvoked, vm.activity.mcps.length);
     pushBoth(`## MCPs (${mcpCount})`);
     pushBoth('');
     if (vm.activity.mcps.length === 0) {

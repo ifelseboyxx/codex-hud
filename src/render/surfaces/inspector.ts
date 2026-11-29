@@ -1,6 +1,7 @@
 import { formatCompactTokens, formatDurationMs } from '../../domain/telemetry.ts';
 import type { SnapshotViewModel } from '../../domain/view-model.ts';
 import { getAnsiPalette, renderProgressBar, truncateToWidth } from '../ansi.ts';
+import { formatInvokedTotal } from '../lines/activity.ts';
 import { formatQuotaWindowPlain } from '../lines/usage.ts';
 
 export type InspectorTab = 'overview' | 'tools' | 'skills' | 'mcps' | 'agents';
@@ -42,10 +43,7 @@ function renderSectionLines(vm: SnapshotViewModel, tab: InspectorTab): string[] 
   }
 
   if (showSkills) {
-    const skillCount =
-      vm.activity.summary.skillsInvoked > 0
-        ? `${vm.activity.summary.skillsInvoked}/${vm.activity.skills.length}`
-        : `${vm.activity.skills.length}`;
+    const skillCount = formatInvokedTotal(vm.activity.summary.skillsInvoked, vm.activity.skills.length);
     lines.push(`${p.bold}${p.white}Skills (${skillCount})${p.reset}`);
     if (vm.activity.skills.length === 0) {
       lines.push(`  ${p.gray}(none)${p.reset}`);
@@ -57,10 +55,7 @@ function renderSectionLines(vm: SnapshotViewModel, tab: InspectorTab): string[] 
   }
 
   if (showMcps) {
-    const mcpCount =
-      vm.activity.summary.mcpsInvoked > 0
-        ? `${vm.activity.summary.mcpsInvoked}/${vm.activity.mcps.length}`
-        : `${vm.activity.mcps.length}`;
+    const mcpCount = formatInvokedTotal(vm.activity.summary.mcpsInvoked, vm.activity.mcps.length);
     lines.push(`${p.bold}${p.white}MCPs (${mcpCount})${p.reset}`);
     if (vm.activity.mcps.length === 0) {
       lines.push(`  ${p.gray}(none)${p.reset}`);

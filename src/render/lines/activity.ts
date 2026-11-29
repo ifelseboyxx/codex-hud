@@ -18,18 +18,15 @@ export interface ActivitySummaryCategory {
   readonly hasFailure: boolean;
 }
 
-export interface ActivitySummaryTokenOptions {
-  readonly includeNames?: boolean;
+export function formatInvokedTotal(invoked: number, total: number): string {
+  return invoked > 0 ? `${invoked}/${total}` : `${total}`;
 }
 
-function formatBoundedDetailList(
-  entries: readonly string[],
-  maxItems: number = MAX_INLINE_ACTIVITY_NAMES,
-): string | null {
+function formatBoundedDetailList(entries: readonly string[]): string | null {
   if (entries.length === 0) return null;
-  if (entries.length <= maxItems) return `(${entries.join(', ')})`;
-  const shown = entries.slice(0, maxItems);
-  return `(${shown.join(', ')}, +${entries.length - maxItems})`;
+  if (entries.length <= MAX_INLINE_ACTIVITY_NAMES) return `(${entries.join(', ')})`;
+  const shown = entries.slice(0, MAX_INLINE_ACTIVITY_NAMES);
+  return `(${shown.join(', ')}, +${entries.length - MAX_INLINE_ACTIVITY_NAMES})`;
 }
 
 export function buildActivitySummaryCategories(vm: SnapshotViewModel): ActivitySummaryCategory[] {
@@ -56,13 +53,12 @@ export function buildActivitySummaryCategories(vm: SnapshotViewModel): ActivityS
   }
 
   if (s.skillsLoaded > 0 || s.skillsInvoked > 0) {
-    const inv = s.skillsInvoked > 0 ? `${s.skillsInvoked}/` : '';
     const skillEntries = vm.activity.skills
       .filter((item) => item.invokedCount > 0)
       .map((item) => `${item.name}${item.invokedCount > 1 ? ` x${item.invokedCount}` : ''}`);
     categories.push({
       kind: 'skills',
-      header: `skills:${inv}${s.skillsLoaded}`,
+      header: `skills:${formatInvokedTotal(s.skillsInvoked, s.skillsLoaded)}`,
       detailList: formatBoundedDetailList(skillEntries),
       hasRunning: false,
       hasActive: s.skillsInvoked > 0,
@@ -71,7 +67,6 @@ export function buildActivitySummaryCategories(vm: SnapshotViewModel): ActivityS
   }
 
   if (s.mcpsMounted > 0 || s.mcpsInvoked > 0 || s.mcpsRunning > 0) {
-    const inv = s.mcpsInvoked > 0 ? `${s.mcpsInvoked}/` : '';
     const failTag = s.mcpsFailed > 0 ? ` !${s.mcpsFailed}` : '';
     const mcpEntries = vm.activity.mcps
       .filter((item) => item.callCount > 0)
@@ -82,7 +77,7 @@ export function buildActivitySummaryCategories(vm: SnapshotViewModel): ActivityS
       });
     categories.push({
       kind: 'mcps',
-      header: `mcps:${inv}${s.mcpsMounted}${failTag}`,
+      header: `mcps:${formatInvokedTotal(s.mcpsInvoked, s.mcpsMounted)}${failTag}`,
       detailList: formatBoundedDetailList(mcpEntries),
       hasRunning: s.mcpsRunning > 0,
       hasActive: s.mcpsInvoked > 0,
@@ -105,14 +100,33 @@ export function buildActivitySummaryCategories(vm: SnapshotViewModel): ActivityS
   return categories;
 }
 
-export function formatActivitySummaryTokens(
-  vm: SnapshotViewModel,
-  options: ActivitySummaryTokenOptions = {},
-): string[] {
-  const includeNames = options.includeNames ?? false;
-  return buildActivitySummaryCategories(vm).map((cat) =>
-    includeNames && cat.detailList !== null ? `${cat.header} ${cat.detailList}` : cat.header,
-  );
+export function formatActivitySummaryTokens(vm: SnapshotViewModel): string[] {
+  return buildActivitySummaryCategories(vm).map((cat) => cat.header);
+}
+
+function formatAnsiActivityCategory(cat: ActivitySummaryCategory, vm: SnapshotViewModel, palette: AnsiPalette): string {
+  const s = vm.activity.summary;
+  const detail = !vm.enabledLines.includes(cat.kind) ? cat.detailList : null;
+  const detailPart = detail ? ` ${palette.gray}${detail}${palette.reset}` : '';
+
+  if (cat.kind === 'tools') {
+    const totalTools = s.toolsRunning + s.toolsCompleted + s.toolsFailed;
+    const runTag = s.toolsRunning > 0 ? `${palette.cyan}*${s.toolsRunning}${palette.reset}/` : '';
+    const failTag = s.toolsFailed > 0 ? ` ${palette.red}!${s.toolsFailed}${palette.reset}` : '';
+    return `${palette.gray}tools${palette.reset} ${runTag}${palette.white}${totalTools}${palette.reset}${failTag}${detailPart}`;
+  }
+  if (cat.kind === 'skills') {
+    const inv = s.skillsInvoked > 0 ? `${palette.green}${s.skillsInvoked}${palette.reset}/` : '';
+    return `${palette.gray}skills${palette.reset} ${inv}${palette.white}${s.skillsLoaded}${palette.reset}${detailPart}`;
+  }
+  if (cat.kind === 'mcps') {
+    const invColor = s.mcpsRunning > 0 ? palette.cyan : palette.green;
+    const inv = s.mcpsInvoked > 0 ? `${invColor}${s.mcpsInvoked}${palette.reset}/` : '';
+    const failTag = s.mcpsFailed > 0 ? ` ${palette.red}!${s.mcpsFailed}${palette.reset}` : '';
+    return `${palette.gray}mcps${palette.reset} ${inv}${palette.white}${s.mcpsMounted}${palette.reset}${failTag}${detailPart}`;
+  }
+  const runTag = s.agentsRunning > 0 ? `${palette.magenta}*${s.agentsRunning}${palette.reset}/` : '';
+  return `${palette.gray}agents${palette.reset} ${runTag}${palette.white}${s.agentsTotal}${palette.reset}`;
 }
 
 export function renderActivityLine(
@@ -120,48 +134,9 @@ export function renderActivityLine(
   palette: AnsiPalette,
   options: ActivityLineRenderOptions = {},
 ): string {
-  const s = vm.activity.summary;
   const categories = buildActivitySummaryCategories(vm);
-  const byKind = new Map(categories.map((cat) => [cat.kind, cat]));
-  const parts: string[] = [];
-
-  const totalTools = s.toolsRunning + s.toolsCompleted + s.toolsFailed;
-  if (totalTools > 0) {
-    const runTag = s.toolsRunning > 0 ? `${palette.cyan}*${s.toolsRunning}${palette.reset}/` : '';
-    const failTag = s.toolsFailed > 0 ? ` ${palette.red}!${s.toolsFailed}${palette.reset}` : '';
-    const detail = !vm.enabledLines.includes('tools') ? byKind.get('tools')?.detailList : null;
-    const detailPart = detail ? ` ${palette.gray}${detail}${palette.reset}` : '';
-    parts.push(
-      `${palette.gray}tools${palette.reset} ${runTag}${palette.white}${totalTools}${palette.reset}${failTag}${detailPart}`,
-    );
-  }
-
-  if (s.skillsLoaded > 0 || s.skillsInvoked > 0) {
-    const inv = s.skillsInvoked > 0 ? `${palette.green}${s.skillsInvoked}${palette.reset}/` : '';
-    const detail = !vm.enabledLines.includes('skills') ? byKind.get('skills')?.detailList : null;
-    const detailPart = detail ? ` ${palette.gray}${detail}${palette.reset}` : '';
-    parts.push(
-      `${palette.gray}skills${palette.reset} ${inv}${palette.white}${s.skillsLoaded}${palette.reset}${detailPart}`,
-    );
-  }
-
-  if (s.mcpsMounted > 0 || s.mcpsInvoked > 0 || s.mcpsRunning > 0) {
-    const invColor = s.mcpsRunning > 0 ? palette.cyan : palette.green;
-    const inv = s.mcpsInvoked > 0 ? `${invColor}${s.mcpsInvoked}${palette.reset}/` : '';
-    const failTag = s.mcpsFailed > 0 ? ` ${palette.red}!${s.mcpsFailed}${palette.reset}` : '';
-    const detail = !vm.enabledLines.includes('mcps') ? byKind.get('mcps')?.detailList : null;
-    const detailPart = detail ? ` ${palette.gray}${detail}${palette.reset}` : '';
-    parts.push(
-      `${palette.gray}mcps${palette.reset} ${inv}${palette.white}${s.mcpsMounted}${palette.reset}${failTag}${detailPart}`,
-    );
-  }
-
-  if (s.agentsTotal > 0) {
-    const runTag = s.agentsRunning > 0 ? `${palette.magenta}*${s.agentsRunning}${palette.reset}/` : '';
-    parts.push(`${palette.gray}agents${palette.reset} ${runTag}${palette.white}${s.agentsTotal}${palette.reset}`);
-  }
-
-  if (parts.length === 0) return '';
+  if (categories.length === 0) return '';
+  const parts = categories.map((cat) => formatAnsiActivityCategory(cat, vm, palette));
   const sep = ` ${palette.gray}·${palette.reset} `;
   let line = `${palette.gray}act${palette.reset} ${parts.join(sep)}`;
   const budget = resolveLineBudget(vm.config.termWidth);
