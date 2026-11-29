@@ -10,8 +10,29 @@ import {
   measureUiTree,
   renderMcpUiTree,
   UITREE_MAX_NODES,
+  type UiTreeNode,
 } from '../src/render/surfaces/mcp-uitree.ts';
-import { assertValidCodexUiTreeJson } from './lib/codex-uitree-validator.ts';
+import { assertValidCodexUiTreeJson, renderCodexUiTreeText } from './lib/codex-uitree-validator.ts';
+
+function assertNoZeroGapRow(node: UiTreeNode | null): void {
+  if (node === null || typeof node === 'string' || node.type === 'badge') return;
+  if (node.type === 'row') {
+    assert.ok(node.props.gap > 0, 'UiTree row must use gap >= 1; compound inline capsules must use nested text nodes');
+  }
+  for (const child of node.children) assertNoZeroGapRow(child);
+}
+
+function makeTool(id: string, name: string, status: 'running' | 'completed' | 'failed', offsetMs: number) {
+  return {
+    id,
+    name,
+    target: null,
+    status,
+    startedAtMs: PREVIEW_FIXTURE_NOW_MS - offsetMs,
+    completedAtMs: status === 'running' ? null : PREVIEW_FIXTURE_NOW_MS - offsetMs + 100,
+    durationMs: status === 'running' ? null : 100,
+  };
+}
 
 void describe('host-contract: Codex CLI 0.172+ UiTree wire compliance', () => {
   void it('emits serde(deny_unknown_fields)-compliant UiTree across all presets for 0.172 baseline, 0.174 v2, and fallback', () => {
@@ -26,16 +47,17 @@ void describe('host-contract: Codex CLI 0.172+ UiTree wire compliance', () => {
         buildSnapshotViewModel({ ...base, cliVersion: '0.172.0' }, eff, PREVIEW_FIXTURE_NOW_MS),
       );
       assertValidCodexUiTreeJson(JSON.stringify(v1Tree), { allowV2: false });
+      assertNoZeroGapRow(v1Tree);
 
       const v2Tree = renderMcpUiTree(
         buildSnapshotViewModel({ ...base, cliVersion: '0.174.0' }, eff, PREVIEW_FIXTURE_NOW_MS),
       );
       const v2Json = JSON.stringify(v2Tree);
       assertValidCodexUiTreeJson(v2Json, { allowV2: true });
+      assertNoZeroGapRow(v2Tree);
       if (preset === 'full') {
         assert.ok(v2Json.includes('"type":"badge"'));
         assert.ok(v2Json.includes('"type":"col"'));
-        assert.ok(v2Json.includes('"wrap":"nowrap"'));
         assert.ok(v2Json.includes('codex-hud'));
         assert.ok(v2Json.includes('git:('));
         assert.ok(v2Json.includes('◷ '));
@@ -174,5 +196,145 @@ void describe('host-contract: Codex CLI 0.172+ UiTree wire compliance', () => {
       assert.ok(rawJson.includes('(!1)'), `${ver} dropped mixed failure count on tool_01/tool_02`);
       assert.ok(rawJson.includes('Agents ('), `${ver} clipped trailing Agents category at ${stats.nodes} nodes`);
     }
+  });
+
+  void it('preserves exact inter-span spacing under Codex ui_tree InlineText trimming rules (v1 & v2)', () => {
+    const base = createPreviewSessionState();
+    const nowSec = Math.floor(PREVIEW_FIXTURE_NOW_MS / 1000);
+    const state = {
+      ...base,
+      model: 'GPT-6.2-Sol',
+      reasoningEffort: 'high',
+      serviceTier: null,
+      collaborationMode: 'default' as const,
+      cwd: '/workspace/codex-hud',
+      git: {
+        branch: 'main',
+        detached: false,
+        dirty: false,
+        staged: 0,
+        unstaged: 0,
+        untracked: 0,
+        deleted: 0,
+        renamed: 0,
+        conflicted: 0,
+        stash: 0,
+        ahead: 0,
+        behind: 0,
+      },
+      sessionStartedAtMs: PREVIEW_FIXTURE_NOW_MS - 65_000,
+      performance: {
+        lastTurnTtftMs: 2_300,
+        decodeTokensPerSec: 50.4,
+        decodeSampleTokens: 252,
+        decodeSampleMs: 5_000,
+      },
+      latestRequestUsage: {
+        inputTokens: 42_000,
+        cachedInputTokens: 39_900,
+        timestampMs: PREVIEW_FIXTURE_NOW_MS - 2_000,
+        model: 'GPT-6.2-Sol',
+        compactedSincePrev: false,
+      },
+      previousRequestUsage: null,
+      context: {
+        usedTokens: 42_000,
+        effectiveWindow: 475_000,
+        usedPercentage: null,
+        compactionCount: 0,
+      },
+      rateLimits: {
+        limitId: 'codex',
+        primary: { usedPercent: 1, windowMinutes: 300, resetsAtSec: nowSec + 11_520 },
+        secondary: { usedPercent: 97, windowMinutes: 10_080, resetsAtSec: nowSec + 280_800 },
+        observedAtMs: PREVIEW_FIXTURE_NOW_MS - 1_000,
+        isCrossSessionFallback: false,
+      },
+      cost: { totalCostUsd: 0.42, totalCredits: null },
+      tools: [
+        ...Array.from({ length: 7 }, (_, i) => makeTool(`exec-ok-${i}`, 'exec', 'completed', 10_000 + i * 100)),
+        ...Array.from({ length: 2 }, (_, i) => makeTool(`exec-fail-${i}`, 'exec', 'failed', 5_000 + i * 100)),
+        makeTool('web-1', 'web.search', 'completed', 3_000),
+      ],
+      skills: [
+        {
+          name: 'ask-matt',
+          source: 'explicit' as const,
+          invokedCount: 1,
+          lastUsedAtMs: PREVIEW_FIXTURE_NOW_MS - 2_000,
+        },
+      ],
+      loadedSkills: ['ask-matt', ...Array.from({ length: 38 }, (_, i) => `skill-${i}`)],
+      mcps: [],
+      loadedMcpServers: Array.from({ length: 5 }, (_, i) => `mcp-${i}`),
+      agents: [],
+    };
+    const eff = resolveEffectiveConfig(createDefaultHudConfig('full'));
+
+    for (const [ver, allowV2] of [
+      ['0.172.0', false],
+      ['0.174.0', true],
+    ] as const) {
+      const tree = renderMcpUiTree(buildSnapshotViewModel({ ...state, cliVersion: ver }, eff, PREVIEW_FIXTURE_NOW_MS));
+      assertValidCodexUiTreeJson(JSON.stringify(tree), { allowV2 });
+      const rendered = renderCodexUiTreeText(tree);
+      for (const expected of [
+        '[GPT-6.2-Sol ◕ high]',
+        'codex-hud git:(main)',
+        '◷ 1m',
+        '50.4 token/s · TTFT 2.3s · Cache 95%',
+        'Context █░░░░░░░░░ 9% (42k/475k)',
+        '5h: 99% left (3h12m) | 7d: 3% left (3d6h · ~0% 2h47m)',
+        'cost $0.42',
+        '✗ exec ×9 (!2) | ✓ web.search ×1',
+        '✓ Skills (1/39): ask-matt',
+        'MCPs (5)',
+      ]) {
+        assert.ok(rendered.includes(expected), `${ver}: expected '${expected}' in Codex-rendered text:\n${rendered}`);
+      }
+    }
+  });
+
+  void it('preserves spacing around tool overflow marker (+N) above 12 distinct tools', () => {
+    const base = createPreviewSessionState();
+    const eff = resolveEffectiveConfig(createDefaultHudConfig('full'));
+    const overflowTools = Array.from({ length: 14 }, (_, i) =>
+      makeTool(`ov-${i}`, `tool_${String(i + 1).padStart(2, '0')}`, 'completed', 1_000 + i * 10),
+    );
+    const tree = renderMcpUiTree(
+      buildSnapshotViewModel({ ...base, tools: overflowTools }, eff, PREVIEW_FIXTURE_NOW_MS),
+    );
+    assertValidCodexUiTreeJson(JSON.stringify(tree), { allowV2: false });
+    assert.ok(renderCodexUiTreeText(tree).includes('✓ tool_12 ×1 | (+2)'));
+  });
+
+  void it('reproduces Codex CLI row({ gap: 0 }) whitespace trimming and drains nested inline text once', () => {
+    assert.equal(
+      renderCodexUiTreeText({
+        type: 'row',
+        props: { gap: 0, wrap: 'nowrap' },
+        children: [
+          { type: 'text', children: ['GPT-6.2-Sol'] },
+          { type: 'text', children: [' ◕ high'] },
+        ],
+      }),
+      'GPT-6.2-Sol◕ high',
+    );
+
+    assert.equal(
+      renderCodexUiTreeText({
+        type: 'text',
+        children: ['before', { type: 'row', props: { gap: 1 }, children: ['middle'] }, 'after'],
+      }),
+      'beforemiddleafter',
+    );
+    assert.equal(
+      renderCodexUiTreeText({
+        type: 'link',
+        props: { href: 'https://example.com' },
+        children: ['pre', { type: 'row', props: { gap: 1 }, children: ['mid'] }, 'post'],
+      }),
+      'premidpost',
+    );
   });
 });

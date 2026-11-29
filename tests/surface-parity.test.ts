@@ -8,22 +8,9 @@ import { createPreviewSessionState, PREVIEW_FIXTURE_NOW_MS } from '../src/render
 import { renderAnsiBar } from '../src/render/surfaces/ansi-bar.ts';
 import { renderInspectorFrame } from '../src/render/surfaces/inspector.ts';
 import { renderMarkdownSnapshot } from '../src/render/surfaces/markdown.ts';
-import { renderMcpUiTree, type UiTreeNode } from '../src/render/surfaces/mcp-uitree.ts';
+import { renderMcpUiTree } from '../src/render/surfaces/mcp-uitree.ts';
 import { renderTmuxBar } from '../src/render/surfaces/tmux-bar.ts';
-
-function flattenUiTreeText(node: UiTreeNode | null): string {
-  if (node === null) return '';
-  if (typeof node === 'string') return node;
-  if (node.type === 'badge') return node.children[0];
-  if (node.type === 'text' || node.type === 'link') {
-    return node.children.map((c) => flattenUiTreeText(c)).join('');
-  }
-  if (node.type === 'col') {
-    return node.children.map((c) => flattenUiTreeText(c)).join('\n');
-  }
-  const sep = ' '.repeat(Math.max(0, node.props.gap));
-  return node.children.map((c) => flattenUiTreeText(c)).join(sep);
-}
+import { renderCodexUiTreeText } from './lib/codex-uitree-validator.ts';
 
 function assertInOrder(output: string, needles: readonly string[], label: string): void {
   let cursor = -1;
@@ -45,8 +32,8 @@ void describe('PARITY-01: all 5 surfaces render identical numeric metrics and ag
     const vm = buildSnapshotViewModel(state, eff, PREVIEW_FIXTURE_NOW_MS);
     const vmV2 = buildSnapshotViewModel({ ...state, cliVersion: '0.174.0' }, eff, PREVIEW_FIXTURE_NOW_MS);
 
-    const s1V1Text = flattenUiTreeText(renderMcpUiTree(vm));
-    const s1V2Text = flattenUiTreeText(renderMcpUiTree(vmV2));
+    const s1V1Text = renderCodexUiTreeText(renderMcpUiTree(vm));
+    const s1V2Text = renderCodexUiTreeText(renderMcpUiTree(vmV2));
     const s2Text = stripAnsi(renderAnsiBar(vm));
     const s2SingleText = stripAnsi(renderAnsiBar(vm, { singleLine: true }));
     const s3Text = renderTmuxBar(vm);
@@ -165,8 +152,8 @@ void describe('PARITY-01: all 5 surfaces render identical numeric metrics and ag
     });
     const fullVm = buildSnapshotViewModel(withFail, fullEff, PREVIEW_FIXTURE_NOW_MS);
     const compactVm = buildSnapshotViewModel(withFail, compactEff, PREVIEW_FIXTURE_NOW_MS);
-    assert.ok(flattenUiTreeText(renderMcpUiTree(fullVm)).includes('◐ exec ×3 (!1)'));
-    assert.ok(flattenUiTreeText(renderMcpUiTree(fullVm)).includes('✗ read_file ×1'));
+    assert.ok(renderCodexUiTreeText(renderMcpUiTree(fullVm)).includes('◐ exec ×3 (!1)'));
+    assert.ok(renderCodexUiTreeText(renderMcpUiTree(fullVm)).includes('✗ read_file ×1'));
     assert.ok(stripAnsi(renderAnsiBar(compactVm)).includes('◐ exec ×3 (!1)'));
     assert.ok(stripAnsi(renderAnsiBar(fullVm)).includes('✗ read_file(bad.ts)'));
     assert.ok(renderTmuxBar(fullVm).includes('◐ exec ×3 (!1)'));
@@ -179,7 +166,7 @@ void describe('PARITY-01: all 5 surfaces render identical numeric metrics and ag
     });
     const suppVm = buildSnapshotViewModel(withFail, suppEff, PREVIEW_FIXTURE_NOW_MS);
     for (const [label, output] of [
-      ['S1 supplement', flattenUiTreeText(renderMcpUiTree(suppVm))],
+      ['S1 supplement', renderCodexUiTreeText(renderMcpUiTree(suppVm))],
       ['S2 supplement', stripAnsi(renderAnsiBar(suppVm))],
       ['S3 supplement', renderTmuxBar(suppVm)],
     ] as const) {
@@ -207,7 +194,7 @@ void describe('PARITY-01: all 5 surfaces render identical numeric metrics and ag
     });
     const zenVm = buildSnapshotViewModel(withFail, zenEff, PREVIEW_FIXTURE_NOW_MS);
     for (const output of [
-      flattenUiTreeText(renderMcpUiTree(zenVm)),
+      renderCodexUiTreeText(renderMcpUiTree(zenVm)),
       stripAnsi(renderAnsiBar(zenVm)),
       renderTmuxBar(zenVm),
       stripAnsi(renderInspectorFrame(zenVm)),
@@ -235,7 +222,7 @@ void describe('PARITY-01: all 5 surfaces render identical numeric metrics and ag
     };
     const edgeVm = buildSnapshotViewModel(edgeQuotaState, zenEff, PREVIEW_FIXTURE_NOW_MS);
     for (const output of [
-      flattenUiTreeText(renderMcpUiTree(edgeVm)),
+      renderCodexUiTreeText(renderMcpUiTree(edgeVm)),
       stripAnsi(renderAnsiBar(edgeVm)),
       renderTmuxBar(edgeVm),
       stripAnsi(renderInspectorFrame(edgeVm)),
@@ -256,7 +243,7 @@ void describe('PARITY-01: all 5 surfaces render identical numeric metrics and ag
       detectedColorMode: 'none',
     });
     const agentsVm = buildSnapshotViewModel(withFail, agentsEff, PREVIEW_FIXTURE_NOW_MS);
-    assert.ok(flattenUiTreeText(renderMcpUiTree(agentsVm)).includes('Agents:'));
+    assert.ok(renderCodexUiTreeText(renderMcpUiTree(agentsVm)).includes('Agents:'));
     assert.ok(renderTmuxBar(agentsVm).includes('Agents ('));
   });
 
@@ -266,8 +253,8 @@ void describe('PARITY-01: all 5 surfaces render identical numeric metrics and ag
       termWidth: 160,
       detectedColorMode: 'none',
     });
-    const s1V1 = flattenUiTreeText(renderMcpUiTree(buildSnapshotViewModel(base, fullEff, PREVIEW_FIXTURE_NOW_MS)));
-    const s1V2 = flattenUiTreeText(
+    const s1V1 = renderCodexUiTreeText(renderMcpUiTree(buildSnapshotViewModel(base, fullEff, PREVIEW_FIXTURE_NOW_MS)));
+    const s1V2 = renderCodexUiTreeText(
       renderMcpUiTree(buildSnapshotViewModel({ ...base, cliVersion: '0.174.0' }, fullEff, PREVIEW_FIXTURE_NOW_MS)),
     );
     const fullVm = buildSnapshotViewModel(base, fullEff, PREVIEW_FIXTURE_NOW_MS);
@@ -313,7 +300,7 @@ void describe('PARITY-01: all 5 surfaces render identical numeric metrics and ag
       termWidth: 160,
       detectedColorMode: 'none',
     });
-    const idleS1 = flattenUiTreeText(
+    const idleS1 = renderCodexUiTreeText(
       renderMcpUiTree(buildSnapshotViewModel({ ...base, skills: [], mcps: [] }, fullEff, PREVIEW_FIXTURE_NOW_MS)),
     );
     assert.ok(idleS1.includes('Skills (4)'), `missing Skills (4) in idle S1:\n${idleS1}`);
@@ -327,7 +314,7 @@ void describe('PARITY-01: all 5 surfaces render identical numeric metrics and ag
       invokedCount: 1,
       lastUsedAtMs: PREVIEW_FIXTURE_NOW_MS - idx * 1000,
     }));
-    const manyS1 = flattenUiTreeText(
+    const manyS1 = renderCodexUiTreeText(
       renderMcpUiTree(
         buildSnapshotViewModel({ ...base, skills: manySkills, loadedSkills: [] }, fullEff, PREVIEW_FIXTURE_NOW_MS),
       ),

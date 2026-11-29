@@ -6,6 +6,7 @@ import {
   UITREE_MAX_JSON_BYTES,
   UITREE_MAX_NODES,
   UITREE_MAX_TEXT_BYTES,
+  type UiTreeNode,
 } from '../../src/render/surfaces/mcp-uitree.ts';
 
 const UITREE_MAX_LINK_BYTES = 8 * 1024;
@@ -196,4 +197,95 @@ export function assertValidCodexUiTreeJson(rawJson: string, options: { readonly 
   };
 
   visit(root, 0);
+}
+
+class CodexInlineTextAccumulator {
+  private readonly lines: string[] = [];
+  private current = '';
+  private pendingSpace = false;
+
+  pushLeaf(raw: string): void {
+    let start = 0;
+    for (let i = 0; i <= raw.length; i += 1) {
+      const ch = i < raw.length ? raw[i] : '';
+      if (ch !== '' && ch !== ' ' && ch !== '\t' && ch !== '\n') continue;
+      if (start < i) {
+        if (this.pendingSpace) {
+          this.current += ' ';
+          this.pendingSpace = false;
+        }
+        this.current += raw.slice(start, i);
+      }
+      if (ch === '\n') {
+        this.lines.push(this.current);
+        this.current = '';
+        this.pendingSpace = false;
+      } else if (ch !== '' && this.current.length > 0) {
+        this.pendingSpace = true;
+      }
+      start = i + 1;
+    }
+  }
+
+  finish(): string {
+    if (this.current.length > 0) {
+      this.lines.push(this.current);
+      this.current = '';
+    }
+    this.pendingSpace = false;
+    return this.lines.splice(0).join('\n');
+  }
+}
+
+function collectCodexInline(
+  node: UiTreeNode | null,
+  blocks: string[],
+  line: string[],
+  inline: CodexInlineTextAccumulator,
+): void {
+  if (node === null) return;
+  if (typeof node === 'string') {
+    inline.pushLeaf(node);
+    return;
+  }
+  if (node.type === 'badge') {
+    const label = node.children[0].trim().replace(/\s+/g, ' ');
+    if (label.length > 0) inline.pushLeaf(label);
+    return;
+  }
+  if (node.type === 'text' || node.type === 'link') {
+    for (const child of node.children) collectCodexInline(child, blocks, line, inline);
+    return;
+  }
+  const flushed = inline.finish();
+  if (flushed.length > 0) line.push(flushed);
+  const rendered = node.children.map((child) => renderCodexUiTreeText(child)).filter((part) => part.length > 0);
+  if (node.type === 'row') {
+    if (rendered.length > 0) line.push(rendered.join(' '.repeat(Math.max(0, node.props.gap))));
+    return;
+  }
+  if (line.length > 0) {
+    blocks.push(line.splice(0).join(''));
+  }
+  if (rendered.length > 0) {
+    blocks.push(rendered.join('\n'.repeat(Math.max(0, node.props.gap) + 1)));
+  }
+}
+
+/**
+ * Models unbounded-width logical text preparation from `codex-rs/tui/src/ui_tree/render/{prepare,text}.rs`:
+ * - Nested `text`/`link` children share one `InlineText` stream (inter-span spaces preserved).
+ * - Each `row`/`col` child starts an isolated `InlineText` stream (leading/trailing spaces trimmed).
+ * Intentionally excludes terminal viewport width wrapping and ellipsis truncation (`render.rs`).
+ */
+export function renderCodexUiTreeText(node: UiTreeNode | null): string {
+  if (node === null) return '';
+  const blocks: string[] = [];
+  const line: string[] = [];
+  const inline = new CodexInlineTextAccumulator();
+  collectCodexInline(node, blocks, line, inline);
+  const tail = inline.finish();
+  if (tail.length > 0) line.push(tail);
+  if (line.length > 0) blocks.push(line.join(''));
+  return blocks.join('\n');
 }

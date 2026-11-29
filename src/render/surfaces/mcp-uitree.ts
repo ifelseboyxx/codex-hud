@@ -84,7 +84,7 @@ function buildModelNode(vm: SnapshotViewModel): UiTreeNode {
   } else {
     children.push(createUiTextNode(']', { color: 'status-metadata' }));
   }
-  return { type: 'row', props: { gap: 0, wrap: 'nowrap' }, children };
+  return { type: 'text', children };
 }
 
 function appendGitFlagNodes(git: ResolvedGitInfo, children: UiTreeNode[]): void {
@@ -122,7 +122,7 @@ function buildLocationNode(vm: SnapshotViewModel): UiTreeNode | null {
     children.push(createUiTextNode(')', { color: 'cyan' }));
   }
   if (children.length === 0) return null;
-  return { type: 'row', props: { gap: 0, wrap: 'nowrap' }, children };
+  return { type: 'text', children };
 }
 
 function buildPerfNode(vm: SnapshotViewModel): UiTreeNode | null {
@@ -160,7 +160,7 @@ function buildPerfNode(vm: SnapshotViewModel): UiTreeNode | null {
   }
 
   if (children.length === 0) return null;
-  return { type: 'row', props: { gap: 0, wrap: 'nowrap' }, children };
+  return { type: 'text', children };
 }
 
 function buildIdentityChildren(vm: SnapshotViewModel, useV2: boolean): UiTreeNode[] {
@@ -180,8 +180,7 @@ function buildIdentityChildren(vm: SnapshotViewModel, useV2: boolean): UiTreeNod
     const dur = formatSessionElapsed(vm.elapsedSeconds);
     if (dur.length > 0) {
       nodes.push({
-        type: 'row',
-        props: { gap: 0, wrap: 'nowrap' },
+        type: 'text',
         children: [createUiTextNode('◷ ', { color: 'status-metadata' }), createUiTextNode(dur, { color: 'white' })],
       });
     }
@@ -228,7 +227,7 @@ function buildContextNode(vm: SnapshotViewModel): UiTreeNode | null {
       }),
     );
   }
-  return { type: 'row', props: { gap: 0, wrap: 'nowrap' }, children };
+  return { type: 'text', children };
 }
 
 function appendQuotaWindowNodes(win: ResolvedQuotaWindow, trailingSep: string, children: UiTreeNode[]): void {
@@ -260,7 +259,7 @@ function buildQuotaGroupNode(windows: readonly ResolvedQuotaWindow[]): UiTreeNod
     const trailingSep = i < windows.length - 1 ? ' | ' : '';
     appendQuotaWindowNodes(win, trailingSep, children);
   }
-  return { type: 'row', props: { gap: 0, wrap: 'nowrap' }, children };
+  return { type: 'text', children };
 }
 
 function buildUsageChildren(vm: SnapshotViewModel): UiTreeNode[] {
@@ -279,8 +278,7 @@ function buildUsageChildren(vm: SnapshotViewModel): UiTreeNode[] {
 
   if (segs.has('cost') && vm.cost !== null) {
     nodes.push({
-      type: 'row',
-      props: { gap: 0, wrap: 'nowrap' },
+      type: 'text',
       children: [
         createUiTextNode('cost ', { color: 'status-metadata' }),
         createUiTextNode(vm.cost.formatted, { color: 'magenta' }),
@@ -290,7 +288,7 @@ function buildUsageChildren(vm: SnapshotViewModel): UiTreeNode[] {
   return nodes;
 }
 
-function buildToolBadgeNode(item: ActivityToolBadge, trailingSep: string): UiTreeNode {
+function buildToolBadgeNode(item: ActivityToolBadge, hasTrailingPipe: boolean): UiTreeNode {
   const icon = item.status === 'running' ? '◐' : item.status === 'failed' ? '✗' : '✓';
   const iconColor: UiTreeColor = item.status === 'running' ? 'yellow' : item.status === 'failed' ? 'red' : 'green';
   const nameNode: UiTreeNode =
@@ -298,16 +296,17 @@ function buildToolBadgeNode(item: ActivityToolBadge, trailingSep: string): UiTre
       ? item.name
       : createUiTextNode(item.name, { color: item.status === 'running' ? 'cyan' : 'red' });
   const showFail = shouldShowToolFailCount(item);
+  const trailingPipe = hasTrailingPipe ? ' |' : '';
   const children: UiTreeNode[] = [
     createUiTextNode(`${icon} `, { color: iconColor }),
     nameNode,
-    createUiTextNode(showFail ? ` ×${item.count}` : ` ×${item.count}${trailingSep}`, { color: 'status-metadata' }),
+    createUiTextNode(showFail ? ` ×${item.count}` : ` ×${item.count}${trailingPipe}`, { color: 'status-metadata' }),
   ];
   if (showFail) {
     children.push(createUiTextNode(` (!${item.failedCount})`, { color: 'red' }));
-    if (trailingSep.length > 0) children.push(createUiTextNode(trailingSep, { color: 'status-metadata' }));
+    if (hasTrailingPipe) children.push(createUiTextNode(' |', { color: 'status-metadata' }));
   }
-  return { type: 'row', props: { gap: 0, wrap: 'nowrap' }, children };
+  return { type: 'text', children };
 }
 
 function buildToolsCategoryNode(cat: ActivitySummaryCategory): UiTreeNode | null {
@@ -316,11 +315,13 @@ function buildToolsCategoryNode(cat: ActivitySummaryCategory): UiTreeNode | null
   for (let i = 0; i < cat.toolBadges.length; i += 1) {
     const badge = cat.toolBadges[i];
     if (!badge) continue;
-    const isLast = i === cat.toolBadges.length - 1;
-    const trailingSep = !isLast ? ' | ' : cat.overflowCount > 0 ? ` | (+${cat.overflowCount})` : '';
-    children.push(buildToolBadgeNode(badge, trailingSep));
+    const hasTrailingPipe = i < cat.toolBadges.length - 1 || cat.overflowCount > 0;
+    children.push(buildToolBadgeNode(badge, hasTrailingPipe));
   }
-  return { type: 'row', props: { gap: 0, wrap: 'wrap' }, children };
+  if (cat.overflowCount > 0) {
+    children.push(createUiTextNode(`(+${cat.overflowCount})`, { color: 'status-metadata' }));
+  }
+  return { type: 'row', props: { gap: 1, wrap: 'wrap' }, children };
 }
 
 function buildNamedCategoryNode(cat: ActivitySummaryCategory): UiTreeNode {
@@ -338,8 +339,7 @@ function buildNamedCategoryNode(cat: ActivitySummaryCategory): UiTreeNode {
   }
   const detailColor: UiTreeColor = cat.kind === 'agents' ? 'magenta' : 'cyan';
   return {
-    type: 'row',
-    props: { gap: 0, wrap: 'wrap' },
+    type: 'text',
     children: [
       createUiTextNode(`${cat.header}: `, { color: leadColor }),
       createUiTextNode(cat.detailList, { color: detailColor }),
