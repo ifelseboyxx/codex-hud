@@ -72,12 +72,7 @@ export {
   type NormalizedSkillItem,
   type NormalizedToolItem,
 } from './domain/activity.ts';
-export {
-  type QuotaPaceForecast,
-  type QuotaPaceStatus,
-  type ResolvedQuotaState,
-  type ResolvedQuotaWindow,
-} from './domain/quota.ts';
+export { type ResolvedQuotaState, type ResolvedQuotaWindow, type TimezoneOffsetResolver } from './domain/quota.ts';
 export {
   type ResolvedCacheTelemetry,
   type ResolvedContextTelemetry,
@@ -92,6 +87,7 @@ export {
   type ResolvedGitInfo,
   type ResolvedModelInfo,
   type SnapshotViewModel,
+  type SnapshotViewModelOptions,
 } from './domain/view-model.ts';
 export { createPreviewSessionState, PREVIEW_FIXTURE_NOW_MS } from './render/preview-fixture.ts';
 export { renderAnsiBar, type AnsiBarRenderOptions } from './render/surfaces/ansi-bar.ts';

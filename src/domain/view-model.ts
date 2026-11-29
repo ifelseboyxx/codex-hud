@@ -1,5 +1,5 @@
 import { aggregateSessionActivity, type AggregatedActivity } from './activity.ts';
-import { resolveQuotaState, type ResolvedQuotaState } from './quota.ts';
+import { resolveQuotaState, type ResolvedQuotaState, type TimezoneOffsetResolver } from './quota.ts';
 import type { EffectiveConfig, InlineSegmentId, LineModuleId } from './schema.ts';
 import type { AgentRunState, SessionSource, SessionState } from './session-state.ts';
 import {
@@ -155,9 +155,18 @@ function buildBadges(
   return badges;
 }
 
-export function buildSnapshotViewModel(state: SessionState, config: EffectiveConfig, nowMs: number): SnapshotViewModel {
+export interface SnapshotViewModelOptions {
+  readonly utcOffsetMinutes?: TimezoneOffsetResolver;
+}
+
+export function buildSnapshotViewModel(
+  state: SessionState,
+  config: EffectiveConfig,
+  nowMs: number,
+  options: SnapshotViewModelOptions = {},
+): SnapshotViewModel {
   const context = resolveContextTelemetry(state.context);
-  const quota = resolveQuotaState(state.rateLimits, nowMs, config.staleAfterSec);
+  const quota = resolveQuotaState(state.rateLimits, nowMs, config.staleAfterSec, options.utcOffsetMinutes);
   const performance = resolvePerformanceTelemetry(
     state.performance,
     state.latestRequestUsage,

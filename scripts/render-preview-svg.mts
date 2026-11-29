@@ -26,6 +26,7 @@ function colorForLine(idx: number, line: string): string {
   if (line.startsWith('[')) return '#94a3b8';
   if (idx === 1) return '#38bdf8';
   if (line.startsWith('ctx ')) return '#4ade80';
+  if (line.startsWith('cache:') || line.startsWith('ttft:') || line.startsWith('tps:')) return '#fbbf24';
   if (line.startsWith('act ')) return '#cbd5e1';
   if (line.startsWith('tools ')) return '#e2e8f0';
   if (line.startsWith('skills ')) return '#86efac';
@@ -61,7 +62,7 @@ export function buildPreviewSvg(): string {
   const lineHeight = 22;
   const padTop = 56;
   const padBottom = 24;
-  const width = 920;
+  const width = 960;
   const height = padTop + displayLines.length * lineHeight + padBottom;
 
   const textNodes = displayLines

@@ -4,10 +4,11 @@
  * - Delegates schema types and hard decode caps to mcp-uitree-caps.ts.
  */
 import { isSemverAtLeast, MIN_MCP_V2_SEMVER } from '../../domain/guards.ts';
+import type { ResolvedQuotaWindow } from '../../domain/quota.ts';
 import { formatCompactTokens, formatDurationMs } from '../../domain/telemetry.ts';
 import type { SnapshotViewModel } from '../../domain/view-model.ts';
 import { formatActivitySummaryTokens } from '../lines/activity.ts';
-import { formatQuotaWindowPlain } from '../lines/usage.ts';
+import { formatQuotaResetSuffix } from '../lines/usage.ts';
 import {
   createUiTextNode,
   enforceUiTreeCaps,
@@ -40,7 +41,7 @@ function pctColorForRemaining(pct: number): UiTreeColor {
   return 'green';
 }
 
-function buildIdentityChildren(vm: SnapshotViewModel, useV2: boolean): UiTreeNode[] {
+function buildIdentityChildren(vm: SnapshotViewModel): UiTreeNode[] {
   const segs = vm.enabledSegments;
   const nodes: UiTreeNode[] = [];
 
@@ -57,6 +58,55 @@ function buildIdentityChildren(vm: SnapshotViewModel, useV2: boolean): UiTreeNod
   if (segs.has('git') && vm.git !== null) {
     nodes.push(createUiTextNode(`git:${vm.git.summary}`, { color: vm.git.dirty ? 'yellow' : 'green' }));
   }
+
+  return nodes;
+}
+
+function buildQuotaWindowNode(win: ResolvedQuotaWindow): UiTreeNode {
+  const pct = Math.round(win.remainingPercent);
+  const color = pctColorForRemaining(pct);
+  const suffix = formatQuotaResetSuffix(win);
+  if (suffix.length === 0) {
+    return createUiTextNode(`${win.label} ${pct}%`, { color });
+  }
+  return {
+    type: 'row',
+    props: { gap: 1, wrap: 'nowrap' },
+    children: [
+      createUiTextNode(`${win.label} ${pct}%`, { color }),
+      createUiTextNode(suffix, { color: 'status-metadata' }),
+    ],
+  };
+}
+
+function buildUsageChildren(vm: SnapshotViewModel): UiTreeNode[] {
+  const segs = vm.enabledSegments;
+  const nodes: UiTreeNode[] = [];
+
+  if (segs.has('context') && vm.context.usedPercent !== null) {
+    const pct = Math.round(vm.context.usedPercent);
+    const tokPart =
+      vm.context.usedTokens !== null && vm.context.effectiveWindow !== null
+        ? ` (${formatCompactTokens(vm.context.usedTokens)}/${formatCompactTokens(vm.context.effectiveWindow)})`
+        : '';
+    nodes.push(createUiTextNode(`ctx ${pct}%${tokPart}`, { color: pctColorForUsed(pct) }));
+  }
+
+  if (segs.has('quota') && vm.quota !== null) {
+    for (const win of vm.quota.windows) {
+      nodes.push(buildQuotaWindowNode(win));
+    }
+  }
+
+  if (segs.has('cost') && vm.cost !== null) {
+    nodes.push(createUiTextNode(`cost ${vm.cost.formatted}`, { color: 'magenta' }));
+  }
+  return nodes;
+}
+
+function buildEnhancedUsageChildren(vm: SnapshotViewModel, useV2: boolean): UiTreeNode[] {
+  const segs = vm.enabledSegments;
+  const nodes: UiTreeNode[] = [];
 
   if (segs.has('perf')) {
     const perfBits: string[] = [];
@@ -90,35 +140,7 @@ function buildIdentityChildren(vm: SnapshotViewModel, useV2: boolean): UiTreeNod
       }
     }
   }
-  return nodes;
-}
 
-function buildUsageChildren(vm: SnapshotViewModel): UiTreeNode[] {
-  const segs = vm.enabledSegments;
-  const nodes: UiTreeNode[] = [];
-
-  if (segs.has('context') && vm.context.usedPercent !== null) {
-    const pct = Math.round(vm.context.usedPercent);
-    const tokPart =
-      vm.context.usedTokens !== null && vm.context.effectiveWindow !== null
-        ? ` (${formatCompactTokens(vm.context.usedTokens)}/${formatCompactTokens(vm.context.effectiveWindow)})`
-        : '';
-    nodes.push(createUiTextNode(`ctx ${pct}%${tokPart}`, { color: pctColorForUsed(pct) }));
-  }
-
-  if (segs.has('quota') && vm.quota !== null) {
-    for (const win of vm.quota.windows) {
-      nodes.push(
-        createUiTextNode(formatQuotaWindowPlain(win), {
-          color: pctColorForRemaining(Math.round(win.remainingPercent)),
-        }),
-      );
-    }
-  }
-
-  if (segs.has('cost') && vm.cost !== null) {
-    nodes.push(createUiTextNode(`cost ${vm.cost.formatted}`, { color: 'magenta' }));
-  }
   return nodes;
 }
 
@@ -183,11 +205,13 @@ export function renderMcpUiTree(vm: SnapshotViewModel): UiTreeNode | null {
 
   for (const lineId of vm.enabledLines) {
     if (lineId === 'identity') {
-      const items = buildIdentityChildren(vm, useV2);
+      const items = buildIdentityChildren(vm);
       if (items.length > 0) rows.push(items);
     } else if (lineId === 'usage') {
       const items = buildUsageChildren(vm);
       if (items.length > 0) rows.push(items);
+      const enhanced = buildEnhancedUsageChildren(vm, useV2);
+      if (enhanced.length > 0) rows.push(enhanced);
     } else if (lineId === 'activity') {
       const items = buildActivityChildren(vm);
       if (items.length > 0) rows.push(items);

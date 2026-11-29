@@ -184,14 +184,3 @@ export function formatDurationMs(ms: number): string {
   const remSec = Math.round(sec % 60);
   return remSec > 0 ? `${mins}m${remSec}s` : `${mins}m`;
 }
-
-export function formatCountdownSeconds(seconds: number): string {
-  const safe = Math.max(0, Math.round(seconds));
-  if (safe === 0) return '0m';
-  const days = Math.floor(safe / 86_400);
-  const hours = Math.floor((safe % 86_400) / 3_600);
-  const mins = Math.floor((safe % 3_600) / 60);
-  if (days > 0) return hours > 0 ? `${days}d${hours}h` : `${days}d`;
-  if (hours > 0) return mins > 0 ? `${hours}h${mins}m` : `${hours}h`;
-  return `${Math.max(1, mins)}m`;
-}

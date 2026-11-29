@@ -73,15 +73,20 @@ void describe('domain core algorithms', () => {
     assert.equal(eff.isNarrow, true);
     assert.equal(eff.resolvedColorMode, 'truecolor');
     assert.equal(eff.requiredCollectors.has('git'), false);
+    assert.equal(eff.requiredCollectors.has('hooks'), false);
+
+    const minimalEff = resolveEffectiveConfig(createDefaultHudConfig('minimal'));
+    assert.equal(minimalEff.requiredCollectors.has('git'), false);
+    assert.equal(minimalEff.requiredCollectors.has('hooks'), true);
   });
 
-  void it('computes quota windows, expired clamping, and depleting pace', () => {
-    const nowMs = 1_700_000_000_000;
+  void it('computes quota windows, local reset labels across timezones and DST, and expired clamping', () => {
+    const nowMs = Date.parse('2026-11-28T12:00:00.000Z');
     const nowSec = nowMs / 1000;
-    const resolved = resolveQuotaState(
+    const resolvedUtc = resolveQuotaState(
       {
         limitId: 'codex',
-        primary: { usedPercent: 60, windowMinutes: 300, resetsAtSec: nowSec + 10_800 },
+        primary: { usedPercent: 60, windowMinutes: 300, resetsAtSec: nowSec + 11_699 },
         secondary: { usedPercent: 40, windowMinutes: 10_080, resetsAtSec: nowSec - 60 },
         observedAtMs: nowMs - 5000,
         isCrossSessionFallback: false,
@@ -89,13 +94,49 @@ void describe('domain core algorithms', () => {
       nowMs,
       1800,
     );
-    assert.ok(resolved !== null);
-    assert.equal(resolved.windows.length, 2);
-    assert.equal(resolved.windows[0]?.remainingPercent, 40);
-    assert.equal(resolved.windows[0]?.pace?.status, 'depleting');
-    assert.equal(resolved.windows[1]?.windowExpired, true);
-    assert.equal(resolved.windows[1]?.remainingSeconds, 0);
-    assert.equal(resolved.windows[1]?.pace, null);
+    assert.ok(resolvedUtc !== null);
+    assert.equal(resolvedUtc.windows.length, 2);
+    assert.equal(resolvedUtc.windows[0]?.remainingPercent, 40);
+    assert.equal(resolvedUtc.windows[0]?.resetLabel, '15:15');
+    assert.equal(resolvedUtc.windows[0]?.windowExpired, false);
+    assert.equal(resolvedUtc.windows[1]?.windowExpired, true);
+    assert.equal(resolvedUtc.windows[1]?.resetLabel, null);
+
+    // Same-day and cross-day formatting with UTC+8 (+480) and DST offset transition (-240 -> -300).
+    const resolvedCst = resolveQuotaState(
+      {
+        limitId: 'codex',
+        primary: { usedPercent: 20, windowMinutes: 300, resetsAtSec: nowSec + 11_700 },
+        secondary: { usedPercent: 50, windowMinutes: 10_080, resetsAtSec: nowSec + 312_000 },
+        observedAtMs: nowMs - 1000,
+        isCrossSessionFallback: false,
+      },
+      nowMs,
+      1800,
+      () => 480,
+    );
+    assert.equal(resolvedCst?.windows[0]?.resetLabel, '23:15');
+    assert.equal(resolvedCst?.windows[1]?.resetLabel, '12-02 10:40');
+
+    // Midnight rollover across local date boundary + DST offset shift at reset timestamp.
+    const dstNowMs = Date.parse('2026-11-01T01:30:00.000Z');
+    const dstResetSec = Date.parse('2026-11-01T07:30:00.000Z') / 1000;
+    const resolvedDst = resolveQuotaState(
+      {
+        limitId: 'codex',
+        primary: { usedPercent: 10, windowMinutes: 300, resetsAtSec: dstResetSec },
+        secondary: { usedPercent: 10, windowMinutes: 10_080, resetsAtSec: null },
+        observedAtMs: dstNowMs,
+        isCrossSessionFallback: false,
+      },
+      dstNowMs,
+      1800,
+      (atMs) => (atMs < Date.parse('2026-11-01T06:00:00.000Z') ? -240 : -300),
+    );
+    // 01:30Z at UTC-4 is 10-31 21:30; 07:30Z at UTC-5 is 11-01 02:30 (different local day).
+    assert.equal(resolvedDst?.windows[0]?.resetLabel, '11-01 02:30');
+    assert.equal(resolvedDst?.windows[1]?.resetLabel, null);
+    assert.equal(resolvedDst?.windows[1]?.windowExpired, false);
   });
 
   void it('detects single-request cache anomalies while suppressing compaction and cumulative fallback', () => {

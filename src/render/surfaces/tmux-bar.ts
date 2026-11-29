@@ -40,6 +40,27 @@ export function renderTmuxBar(vm: SnapshotViewModel): string {
     if (segs.has('git') && vm.git !== null) {
       parts.push(tmuxStyle(vm.git.dirty ? 'fg=yellow' : 'fg=green', `git:${vm.git.summary}`, colored));
     }
+  }
+
+  if (vm.enabledLines.includes('usage')) {
+    if (segs.has('context') && vm.context.usedPercent !== null) {
+      const pct = Math.round(vm.context.usedPercent);
+      const tokPart =
+        vm.context.usedTokens !== null && vm.context.effectiveWindow !== null
+          ? ` (${formatCompactTokens(vm.context.usedTokens)}/${formatCompactTokens(vm.context.effectiveWindow)})`
+          : '';
+      parts.push(tmuxStyle(tmuxUsedColor(pct), `ctx ${pct}%${tokPart}`, colored));
+    }
+    if (segs.has('quota') && vm.quota !== null) {
+      for (const win of vm.quota.windows) {
+        parts.push(
+          tmuxStyle(tmuxRemainingColor(Math.round(win.remainingPercent)), formatQuotaWindowPlain(win), colored),
+        );
+      }
+    }
+    if (segs.has('cost') && vm.cost !== null) {
+      parts.push(tmuxStyle('fg=magenta', `cost ${vm.cost.formatted}`, colored));
+    }
     if (segs.has('perf')) {
       const bits: string[] = [];
       if (vm.performance.cache.hitPercent !== null) {
@@ -67,27 +88,6 @@ export function renderTmuxBar(vm: SnapshotViewModel): string {
               : 'fg=colour245';
         parts.push(tmuxStyle(style, `[${badge.label}]`, colored));
       }
-    }
-  }
-
-  if (vm.enabledLines.includes('usage')) {
-    if (segs.has('context') && vm.context.usedPercent !== null) {
-      const pct = Math.round(vm.context.usedPercent);
-      const tokPart =
-        vm.context.usedTokens !== null && vm.context.effectiveWindow !== null
-          ? ` (${formatCompactTokens(vm.context.usedTokens)}/${formatCompactTokens(vm.context.effectiveWindow)})`
-          : '';
-      parts.push(tmuxStyle(tmuxUsedColor(pct), `ctx ${pct}%${tokPart}`, colored));
-    }
-    if (segs.has('quota') && vm.quota !== null) {
-      for (const win of vm.quota.windows) {
-        parts.push(
-          tmuxStyle(tmuxRemainingColor(Math.round(win.remainingPercent)), formatQuotaWindowPlain(win), colored),
-        );
-      }
-    }
-    if (segs.has('cost') && vm.cost !== null) {
-      parts.push(tmuxStyle('fg=magenta', `cost ${vm.cost.formatted}`, colored));
     }
   }
 

@@ -101,7 +101,7 @@ export function createMcpStatuslineServer(
       lastMergedState = merged;
       if (merged === null) return null;
       const eff = resolveEffectiveConfig(cachedConfig, { detectedColorMode: 'none' });
-      const vm = buildSnapshotViewModel(merged, eff, nowMs);
+      const vm = buildSnapshotViewModel(merged, eff, nowMs, { utcOffsetMinutes: ctx.utcOffsetMinutes });
       return renderMcpUiTree(vm);
     } catch {
       return createFallbackUiTree('codex-hud');
@@ -112,7 +112,7 @@ export function createMcpStatuslineServer(
     try {
       if (lastMergedState === null) return 'codex-hud: waiting for active session statusline state.';
       const eff = resolveEffectiveConfig(cachedConfig, { detectedColorMode: 'none', termWidth: 140 });
-      const vm = buildSnapshotViewModel(lastMergedState, eff, ctx.nowMs());
+      const vm = buildSnapshotViewModel(lastMergedState, eff, ctx.nowMs(), { utcOffsetMinutes: ctx.utcOffsetMinutes });
       const text = stripAnsi(renderAnsiBar(vm, { singleLine: true }));
       return text.length > 0 ? text : 'codex-hud: active session idle.';
     } catch {

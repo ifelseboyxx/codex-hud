@@ -8,7 +8,7 @@ import { renderIdentityLine } from '../lines/identity.ts';
 import { renderMcpsLine } from '../lines/mcps.ts';
 import { renderSkillsLine } from '../lines/skills.ts';
 import { renderToolsLine } from '../lines/tools.ts';
-import { renderUsageLine } from '../lines/usage.ts';
+import { renderUsageLines } from '../lines/usage.ts';
 import { resolveLineBudget } from '../pack-line.ts';
 
 export interface AnsiBarRenderOptions {
@@ -22,29 +22,40 @@ function renderAnsiBarLines(vm: SnapshotViewModel, options: AnsiBarRenderOptions
   const formatOverflow =
     snapshotUri !== null ? (hidden: number): string => formatOsc8Overflow(hidden, snapshotUri, palette) : undefined;
 
-  const renderByLine = (lineId: LineModuleId): string => {
+  const renderByLine = (lineId: LineModuleId): string[] => {
     switch (lineId) {
-      case 'identity':
-        return renderIdentityLine(vm, palette);
+      case 'identity': {
+        const rendered = renderIdentityLine(vm, palette);
+        return rendered.length > 0 ? [rendered] : [];
+      }
       case 'usage':
-        return renderUsageLine(vm, palette);
-      case 'activity':
-        return renderActivityLine(vm, palette, { snapshotUri });
-      case 'tools':
-        return renderToolsLine(vm, palette, { formatOverflow });
-      case 'skills':
-        return renderSkillsLine(vm, palette, { formatOverflow });
-      case 'mcps':
-        return renderMcpsLine(vm, palette, { formatOverflow });
-      case 'agents':
-        return renderAgentsLine(vm, palette, { formatOverflow });
+        return renderUsageLines(vm, palette);
+      case 'activity': {
+        const rendered = renderActivityLine(vm, palette, { snapshotUri });
+        return rendered.length > 0 ? [rendered] : [];
+      }
+      case 'tools': {
+        const rendered = renderToolsLine(vm, palette, { formatOverflow });
+        return rendered.length > 0 ? [rendered] : [];
+      }
+      case 'skills': {
+        const rendered = renderSkillsLine(vm, palette, { formatOverflow });
+        return rendered.length > 0 ? [rendered] : [];
+      }
+      case 'mcps': {
+        const rendered = renderMcpsLine(vm, palette, { formatOverflow });
+        return rendered.length > 0 ? [rendered] : [];
+      }
+      case 'agents': {
+        const rendered = renderAgentsLine(vm, palette, { formatOverflow });
+        return rendered.length > 0 ? [rendered] : [];
+      }
     }
   };
 
   const lines: string[] = [];
   for (const lineId of vm.enabledLines) {
-    const rendered = renderByLine(lineId);
-    if (rendered.length > 0) lines.push(rendered);
+    lines.push(...renderByLine(lineId));
   }
   return lines;
 }

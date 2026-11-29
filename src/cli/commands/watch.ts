@@ -82,7 +82,7 @@ export async function runWatchCommand(argv: readonly string[], ctx: RuntimeConte
       presetOverride: presetRaw as PresetId | undefined,
     });
     const state = adapter.collect(ctx, { explicitThreadId: threadId, targetCwd });
-    const vm = buildSnapshotViewModel(state, eff, ctx.nowMs());
+    const vm = buildSnapshotViewModel(state, eff, ctx.nowMs(), { utcOffsetMinutes: ctx.utcOffsetMinutes });
     return renderInspectorFrame(vm, {
       activeTab: navState.activeTab,
       scrollOffset: navState.scrollOffset,

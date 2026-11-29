@@ -14,14 +14,14 @@ export const LINE_MODULES: readonly LineModuleSpec[] = [
   {
     id: 'identity',
     label: 'Identity',
-    description: 'Model, reasoning effort, service tier, git status, performance, and badges',
-    requiredCollectors: ['rollout', 'git', 'hooks', 'modelsCache'],
+    description: 'Model, reasoning effort, service tier, and git status',
+    requiredCollectors: ['rollout', 'git', 'modelsCache'],
   },
   {
     id: 'usage',
     label: 'Usage',
-    description: 'Context budget, 5h/7d quota windows with pace forecast, and host-reported cost',
-    requiredCollectors: ['rollout', 'modelsCache'],
+    description: 'Context budget, 5h/7d quota with reset time, host cost, performance, and badges',
+    requiredCollectors: ['rollout', 'hooks', 'modelsCache'],
   },
   {
     id: 'activity',
@@ -55,7 +55,7 @@ export const LINE_MODULES: readonly LineModuleSpec[] = [
   },
 ];
 
-export const INLINE_SEGMENT_IDS = ['model', 'git', 'perf', 'context', 'quota', 'cost', 'badges'] as const;
+export const INLINE_SEGMENT_IDS = ['model', 'git', 'context', 'quota', 'cost', 'perf', 'badges'] as const;
 export type InlineSegmentId = (typeof INLINE_SEGMENT_IDS)[number];
 
 export interface InlineSegmentSpec {
@@ -68,16 +68,16 @@ export interface InlineSegmentSpec {
 export const INLINE_SEGMENTS: readonly InlineSegmentSpec[] = [
   { id: 'model', label: 'Model', lineId: 'identity', description: 'Model name, effort, and service tier' },
   { id: 'git', label: 'Git', lineId: 'identity', description: 'Branch, dirty counts, and ahead/behind status' },
-  { id: 'perf', label: 'Perf', lineId: 'identity', description: 'Cache%, last-turn TTFT, and decode token/s' },
+  { id: 'context', label: 'Context', lineId: 'usage', description: 'Effective context budget and compaction count' },
+  { id: 'quota', label: 'Quota', lineId: 'usage', description: '5h and 7d remaining quota with local reset time' },
+  { id: 'cost', label: 'Cost', lineId: 'usage', description: 'Host-reported session cost or credits' },
+  { id: 'perf', label: 'Perf', lineId: 'usage', description: 'Cache%, last-turn TTFT, and decode token/s' },
   {
     id: 'badges',
     label: 'Badges',
-    lineId: 'identity',
+    lineId: 'usage',
     description: 'Approval, cache anomaly, and multi-session badges',
   },
-  { id: 'context', label: 'Context', lineId: 'usage', description: 'Effective context budget and compaction count' },
-  { id: 'quota', label: 'Quota', lineId: 'usage', description: '5h and 7d remaining quota, countdown, and pace' },
-  { id: 'cost', label: 'Cost', lineId: 'usage', description: 'Host-reported session cost or credits' },
 ];
 
 export const PRESET_IDS = ['full', 'compact', 'agents', 'minimal', 'zen', 'supplement'] as const;
@@ -98,15 +98,15 @@ export const PRESETS: readonly PresetSpec[] = [
     label: 'Full',
     description: 'Complete multi-line HUD for native MCP or wide companion views',
     lines: ['identity', 'usage', 'activity', 'tools', 'skills', 'mcps', 'agents'],
-    segments: ['model', 'git', 'perf', 'badges', 'context', 'quota', 'cost'],
+    segments: ['model', 'git', 'context', 'quota', 'cost', 'perf', 'badges'],
     maxItemsPerLine: 4,
   },
   {
     id: 'compact',
     label: 'Compact',
-    description: 'Three dense rows with identity, usage, and activity summary',
+    description: 'Compact summary rows with identity, usage, telemetry, and activity',
     lines: ['identity', 'usage', 'activity'],
-    segments: ['model', 'git', 'perf', 'badges', 'context', 'quota', 'cost'],
+    segments: ['model', 'git', 'context', 'quota', 'cost', 'perf', 'badges'],
     maxItemsPerLine: 3,
   },
   {
@@ -114,15 +114,15 @@ export const PRESETS: readonly PresetSpec[] = [
     label: 'Agents',
     description: 'Multi-agent focused layout highlighting subagents, tools, and MCP calls',
     lines: ['identity', 'usage', 'agents', 'tools', 'mcps'],
-    segments: ['model', 'git', 'perf', 'badges', 'context', 'quota'],
+    segments: ['model', 'git', 'context', 'quota', 'perf', 'badges'],
     maxItemsPerLine: 4,
   },
   {
     id: 'minimal',
     label: 'Minimal',
-    description: 'Two rows with core model, context, and quota indicators',
+    description: 'Two rows with core model, context, quota, and alert indicators',
     lines: ['identity', 'usage'],
-    segments: ['model', 'badges', 'context', 'quota'],
+    segments: ['model', 'context', 'quota', 'badges'],
     maxItemsPerLine: 2,
   },
   {
@@ -138,7 +138,7 @@ export const PRESETS: readonly PresetSpec[] = [
     label: 'Supplement',
     description: 'External companion default showing only metrics absent from built-in Codex footer',
     lines: ['identity', 'usage', 'activity', 'tools', 'skills', 'mcps', 'agents'],
-    segments: ['git', 'perf', 'badges', 'quota'],
+    segments: ['git', 'quota', 'perf', 'badges'],
     maxItemsPerLine: 4,
   },
 ];

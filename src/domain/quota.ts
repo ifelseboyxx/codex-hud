@@ -1,30 +1,16 @@
 import { clampNum, isFiniteNum } from './guards.ts';
 import type { RawQuotaWindow, RawRateLimits } from './session-state.ts';
 
-const WINDOW_5H_SEC = 18_000;
-const SMOOTHING_FLOOR_5H_SEC = 1_800;
-const SETTLING_ELAPSED_5H_SEC = 900;
+const MINUTES_PER_5H = 300;
+const MINUTES_PER_7D = 10_080;
+const MINUTES_PER_DAY = 1_440;
+const MINUTES_PER_HOUR = 60;
+const MIN_UTC_OFFSET_MINUTES = -840;
+const MAX_UTC_OFFSET_MINUTES = 840;
+const MAX_VALID_EPOCH_SEC = 10_000_000_000;
 
-const WINDOW_7D_SEC = 604_800;
-const SMOOTHING_FLOOR_7D_SEC = 43_200;
-const SETTLING_ELAPSED_7D_SEC = 21_600;
-
-const SETTLING_MIN_USED_FRACTION = 0.1;
-const IMMEDIATE_WARN_USED_FRACTION = 0.5;
-const DEPLETING_PROJECTION_THRESHOLD = 1.05;
-
-export type QuotaPaceStatus = 'settling' | 'on_track' | 'depleting' | 'depleted';
-
-export interface QuotaPaceForecast {
-  readonly status: QuotaPaceStatus;
-  readonly windowSec: number;
-  readonly elapsedSec: number;
-  readonly remainingSec: number;
-  readonly usedFraction: number;
-  readonly projectedEndUsed: number;
-  readonly projectedRemainingPct: number;
-  readonly etaToZeroSec: number | null;
-}
+/** Resolves local UTC offset in minutes east of UTC at `atMs` (e.g. +480 for UTC+8). */
+export type TimezoneOffsetResolver = (atMs: number) => number;
 
 export interface ResolvedQuotaWindow {
   readonly key: 'primary' | 'secondary';
@@ -33,9 +19,8 @@ export interface ResolvedQuotaWindow {
   readonly remainingPercent: number;
   readonly windowMinutes: number;
   readonly resetsAtSec: number | null;
-  readonly remainingSeconds: number | null;
+  readonly resetLabel: string | null;
   readonly windowExpired: boolean;
-  readonly pace: QuotaPaceForecast | null;
 }
 
 export interface ResolvedQuotaState {
@@ -45,125 +30,105 @@ export interface ResolvedQuotaState {
   readonly observedAtMs: number | null;
 }
 
-interface WindowTimingSpec {
-  readonly windowSec: number;
-  readonly floorSec: number;
-  readonly settlingSec: number;
-  readonly label: string;
+interface ShiftedUtcParts {
+  readonly year: number;
+  readonly month: number;
+  readonly day: number;
+  readonly hour: number;
+  readonly minute: number;
 }
 
-function resolveWindowTimingSpec(key: 'primary' | 'secondary', windowMinutes: number | null): WindowTimingSpec {
+function defaultUtcOffset(): number {
+  return 0;
+}
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
+function resolveWindowSpec(
+  key: 'primary' | 'secondary',
+  windowMinutes: number | null,
+): { readonly windowMinutes: number; readonly label: string } {
   const mins =
-    isFiniteNum(windowMinutes) && windowMinutes > 0 ? Math.round(windowMinutes) : key === 'primary' ? 300 : 10_080;
-  const windowSec = mins * 60;
-  if (mins === 300) {
-    return {
-      windowSec: WINDOW_5H_SEC,
-      floorSec: SMOOTHING_FLOOR_5H_SEC,
-      settlingSec: SETTLING_ELAPSED_5H_SEC,
-      label: '5h',
-    };
-  }
-  if (mins === 10_080) {
-    return {
-      windowSec: WINDOW_7D_SEC,
-      floorSec: SMOOTHING_FLOOR_7D_SEC,
-      settlingSec: SETTLING_ELAPSED_7D_SEC,
-      label: '7d',
-    };
-  }
-  const label = mins % 1440 === 0 ? `${mins / 1440}d` : mins % 60 === 0 ? `${mins / 60}h` : `${mins}m`;
+    isFiniteNum(windowMinutes) && windowMinutes > 0
+      ? Math.round(windowMinutes)
+      : key === 'primary'
+        ? MINUTES_PER_5H
+        : MINUTES_PER_7D;
+  if (mins === MINUTES_PER_5H) return { windowMinutes: mins, label: '5h' };
+  if (mins === MINUTES_PER_7D) return { windowMinutes: mins, label: '7d' };
+  const label =
+    mins % MINUTES_PER_DAY === 0
+      ? `${mins / MINUTES_PER_DAY}d`
+      : mins % MINUTES_PER_HOUR === 0
+        ? `${mins / MINUTES_PER_HOUR}h`
+        : `${mins}m`;
+  return { windowMinutes: mins, label };
+}
+
+function toShiftedUtcParts(atMs: number, offsetMinutes: number): ShiftedUtcParts | null {
+  const safeOffset = isFiniteNum(offsetMinutes)
+    ? clampNum(Math.trunc(offsetMinutes), MIN_UTC_OFFSET_MINUTES, MAX_UTC_OFFSET_MINUTES)
+    : 0;
+  const shifted = new Date(atMs + safeOffset * 60_000);
+  if (Number.isNaN(shifted.getTime())) return null;
   return {
-    windowSec,
-    floorSec: Math.max(60, Math.round(windowSec * 0.1)),
-    settlingSec: Math.max(60, Math.round(windowSec * 0.05)),
-    label,
+    year: shifted.getUTCFullYear(),
+    month: shifted.getUTCMonth() + 1,
+    day: shifted.getUTCDate(),
+    hour: shifted.getUTCHours(),
+    minute: shifted.getUTCMinutes(),
   };
 }
 
-function computeQuotaPaceForecast(
-  usedPercent: number,
-  windowSec: number,
-  remainingSec: number | null,
-  floorSec: number,
-  settlingSec: number,
-): QuotaPaceForecast | null {
-  if (!isFiniteNum(usedPercent) || !isFiniteNum(remainingSec) || remainingSec <= 0 || remainingSec >= windowSec) {
+function formatQuotaResetLabel(
+  resetsAtSec: number,
+  nowMs: number,
+  utcOffsetMinutes: TimezoneOffsetResolver,
+): string | null {
+  if (!isFiniteNum(resetsAtSec) || resetsAtSec <= 0 || resetsAtSec > MAX_VALID_EPOCH_SEC) {
     return null;
   }
-  const usedFraction = clampNum(usedPercent / 100, 0, 1);
-  if (usedFraction <= 0) return null;
-  const remainingFraction = 1 - usedFraction;
-  const elapsedSec = Math.max(0, windowSec - remainingSec);
+  const roundedResetMs = Math.round(resetsAtSec / 60) * 60_000;
+  const resetParts = toShiftedUtcParts(roundedResetMs, utcOffsetMinutes(roundedResetMs));
+  const nowParts = toShiftedUtcParts(nowMs, utcOffsetMinutes(nowMs));
+  if (resetParts === null || nowParts === null) return null;
 
-  if (remainingFraction <= 0) {
-    return {
-      status: 'depleted',
-      windowSec,
-      elapsedSec,
-      remainingSec,
-      usedFraction: 1,
-      projectedEndUsed: 1,
-      projectedRemainingPct: 0,
-      etaToZeroSec: 0,
-    };
-  }
-
-  const effectiveElapsedSec = Math.max(elapsedSec, floorSec);
-  const burnRatePerSec = usedFraction / effectiveElapsedSec;
-  const projectedEndUsed = usedFraction + burnRatePerSec * remainingSec;
-  const projectedRemainingPct = Math.round((1 - projectedEndUsed) * 100);
-  const etaToZeroSec =
-    projectedEndUsed > 1.0 && burnRatePerSec > 0 ? Math.max(0, Math.round(remainingFraction / burnRatePerSec)) : null;
-
-  const isSettling =
-    usedFraction < IMMEDIATE_WARN_USED_FRACTION &&
-    (elapsedSec < settlingSec || usedFraction < SETTLING_MIN_USED_FRACTION);
-  const status: QuotaPaceStatus = isSettling
-    ? 'settling'
-    : projectedEndUsed >= DEPLETING_PROJECTION_THRESHOLD
-      ? 'depleting'
-      : 'on_track';
-
-  return {
-    status,
-    windowSec,
-    elapsedSec,
-    remainingSec,
-    usedFraction,
-    projectedEndUsed,
-    projectedRemainingPct,
-    etaToZeroSec,
-  };
+  const clock = `${pad2(resetParts.hour)}:${pad2(resetParts.minute)}`;
+  const sameLocalDay =
+    resetParts.year === nowParts.year && resetParts.month === nowParts.month && resetParts.day === nowParts.day;
+  return sameLocalDay ? clock : `${pad2(resetParts.month)}-${pad2(resetParts.day)} ${clock}`;
 }
 
 function resolveSingleWindow(
   key: 'primary' | 'secondary',
   raw: RawQuotaWindow | null,
-  nowSec: number,
+  nowMs: number,
+  utcOffsetMinutes: TimezoneOffsetResolver,
 ): ResolvedQuotaWindow | null {
   if (raw === null || !isFiniteNum(raw.usedPercent)) return null;
-  const spec = resolveWindowTimingSpec(key, raw.windowMinutes);
+  const spec = resolveWindowSpec(key, raw.windowMinutes);
   const usedPercent = clampNum(raw.usedPercent, 0, 100);
-  const resetsAtSec = isFiniteNum(raw.resetsAtSec) ? Math.floor(raw.resetsAtSec) : null;
-  const rawRemSec = resetsAtSec !== null ? resetsAtSec - nowSec : null;
-  const windowExpired = rawRemSec !== null && rawRemSec <= 0;
-  const remainingSeconds = rawRemSec !== null ? Math.max(0, Math.round(rawRemSec)) : null;
   const remainingPercent = clampNum(100 - usedPercent, 0, 100);
-  const pace = windowExpired
-    ? null
-    : computeQuotaPaceForecast(usedPercent, spec.windowSec, remainingSeconds, spec.floorSec, spec.settlingSec);
+  const resetsAtSec =
+    isFiniteNum(raw.resetsAtSec) && raw.resetsAtSec > 0 && raw.resetsAtSec <= MAX_VALID_EPOCH_SEC
+      ? Math.floor(raw.resetsAtSec)
+      : null;
+  const nowSec = nowMs / 1000;
+  const windowExpired = resetsAtSec !== null && resetsAtSec <= nowSec;
+  const resetLabel =
+    resetsAtSec !== null && !windowExpired ? formatQuotaResetLabel(resetsAtSec, nowMs, utcOffsetMinutes) : null;
 
   return {
     key,
     label: spec.label,
     usedPercent,
     remainingPercent,
-    windowMinutes: Math.round(spec.windowSec / 60),
+    windowMinutes: spec.windowMinutes,
     resetsAtSec,
-    remainingSeconds,
+    resetLabel,
     windowExpired,
-    pace,
   };
 }
 
@@ -171,13 +136,13 @@ export function resolveQuotaState(
   rateLimits: RawRateLimits | null,
   nowMs: number,
   staleAfterSec: number,
+  utcOffsetMinutes: TimezoneOffsetResolver = defaultUtcOffset,
 ): ResolvedQuotaState | null {
   if (rateLimits === null) return null;
-  const nowSec = nowMs / 1000;
   const windows: ResolvedQuotaWindow[] = [];
-  const primary = resolveSingleWindow('primary', rateLimits.primary, nowSec);
+  const primary = resolveSingleWindow('primary', rateLimits.primary, nowMs, utcOffsetMinutes);
   if (primary !== null) windows.push(primary);
-  const secondary = resolveSingleWindow('secondary', rateLimits.secondary, nowSec);
+  const secondary = resolveSingleWindow('secondary', rateLimits.secondary, nowMs, utcOffsetMinutes);
   if (secondary !== null) windows.push(secondary);
   if (windows.length === 0) return null;
 

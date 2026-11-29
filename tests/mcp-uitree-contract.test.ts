@@ -30,6 +30,9 @@ void describe('host-contract: Codex CLI 0.172+ UiTree wire compliance', () => {
       if (preset === 'full') {
         assert.ok(v2Json.includes('"type":"badge"'));
         assert.ok(v2Json.includes('"type":"col"'));
+        assert.ok(v2Json.includes('"wrap":"nowrap"'));
+        assert.ok(v2Json.includes('(resets 15:15)'));
+        assert.ok(v2Json.includes('(resets 12-02 02:40)'));
       }
     }
 

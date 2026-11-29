@@ -12,6 +12,6 @@ Route both native MCP `StatuslineState` + async background enrichment and passiv
 
 ## Consequences
 
-- Every metric rule, quota countdown, compaction guard, and cache-anomaly filter lives in one place (`src/domain/`).
+- Every metric rule, quota reset-time formatting, compaction guard, and cache-anomaly filter lives in one place (`src/domain/`).
 - All five surfaces remain numerically identical under `tests/surface-parity.test.ts`.
 - Users can adopt native MCP immediately or run side-by-side with `magpie` without conflict.

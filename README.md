@@ -8,7 +8,7 @@ Zero-credential live terminal HUD and native MCP **Statusline Provider** for Ope
 
 ## Why `codex-hud`
 
-Built-in Codex `[tui] status_line` wraps cleanly, but omits 5h/7d reset countdowns, quota pace forecasts, prompt-cache hit rate and anomaly detection, last-turn TTFT, visible-text decode speed (`tok/s`), active tools/skills/MCP/subagents, and working-tree Git dirty counts.
+Built-in Codex `[tui] status_line` wraps cleanly, but omits 5h/7d local reset times, prompt-cache hit rate and anomaly detection, last-turn TTFT, visible-text decode speed (`tok/s`), active tools/skills/MCP/subagents, and working-tree Git dirty counts. `codex-hud` aligns its core backbone directly with native Codex CLI statusline order (`model -> git -> context -> 5h -> 7d -> cost`) and appends enhanced telemetry (`perf`, `badges`, `activity`) cleanly afterward.
 
 `codex-hud` fills those gaps with one pure `SnapshotViewModel` driving **5 parity surfaces** — with **zero binary patching, zero PTY wrapping, zero credential contact, zero network calls, and zero external runtime dependencies**:
 
@@ -21,7 +21,7 @@ Built-in Codex `[tui] status_line` wraps cleanly, but omits 5h/7d reset countdow
 ### Coexistence with Official Footer & `yetone/magpie`
 
 - **Native mode**: Takes over the Codex TUI footer with complete presets (`full`, `compact`, `agents`, `minimal`, `zen`).
-- **Companion mode**: Defaults to the **`supplement`** preset (showing only metrics absent from the built-in Codex footer: 5h/7d countdown + pace, Cache% / TTFT / `tok/s`, Git dirty counts, active Tools / Skills / MCPs / Subagents, and badges). Because Codex permits one active `status_line_provider`, `yetone/magpie` users can either switch to `codex-hud` in `/statusline` or keep `magpie` in the TUI footer while running `codex-hud watch` / `tmux` / `-p` side by side with zero conflict.
+- **Companion mode**: Defaults to the **`supplement`** preset (showing only metrics absent from the built-in Codex footer: Git dirty counts, 5h/7d quota with local reset times, Cache% / TTFT / `tok/s`, badges, and active Tools / Skills / MCPs / Subagents). Because Codex permits one active `status_line_provider`, `yetone/magpie` users can either switch to `codex-hud` in `/statusline` or keep `magpie` in the TUI footer while running `codex-hud watch` / `tmux` / `-p` side by side with zero conflict.
 
 ## Quick Start
 
@@ -73,18 +73,17 @@ After running `codex-hud wire`, open `/hooks` in Codex CLI to review and approve
 | Preset | Default Use | Included Lines | Highlight |
 | :--- | :--- | :--- | :--- |
 | `full` | Native MCP / wide pane | `identity`, `usage`, `activity`, `tools`, `skills`, `mcps`, `agents` | Complete telemetry and activity rows |
-| `compact` | Medium pane | `identity`, `usage`, `activity` | Dense 3-row summary |
+| `compact` | Medium pane | `identity`, `usage`, `activity` | Compact summary rows (identity, usage/telemetry, activity) |
 | `agents` | Multi-agent workflows | `identity`, `usage`, `agents`, `tools`, `mcps` | Subagents and tool calls first |
-| `minimal` | Small terminal | `identity`, `usage` | Model, badges, context, quota |
+| `minimal` | Small terminal | `identity`, `usage` | Model, context, quota, and badges |
 | `zen` | Distraction-free | `usage` | Context and quota only |
-| `supplement` | External companion default | `identity` (git/perf/badges), `usage` (quota), `activity`, `tools`, `skills`, `mcps`, `agents` | Only metrics absent from built-in Codex footer |
+| `supplement` | External companion default | `identity` (git), `usage` (quota/perf/badges), `activity`, `tools`, `skills`, `mcps`, `agents` | Only metrics absent from built-in Codex footer |
 
 ## Metric Fidelity & Honest Degradation
 
 | Metric | Primary Source | Fidelity | Degradation Policy |
 | :--- | :--- | :---: | :--- |
-| **5h / 7d Quota & Reset Countdown** | MCP `StatuslineState` / Rollout `token_count` (`limit_id="codex"`) | **Exact** | Cross-session fallback marked stale before turn 1; auto-hidden on API-key plans without windows |
-| **Quota Pace Forecast** | Pure domain window-relative model | **Exact** | Suppressed during early settling window; shows `~XX%` or `~0% <eta>` |
+| **5h / 7d Quota & Reset Time** | MCP `StatuslineState` / Rollout `token_count` (`limit_id="codex"`) | **Exact** | Displays local `(resets HH:MM)` / `(resets MM-DD HH:MM)` or `(reset)` when expired; cross-session fallback marked stale before turn 1; auto-hidden on API-key plans without windows |
 | **Context Budget & Compaction** | MCP `StatuslineState` / Rollout `token_usage_record` + `token_count` | **Exact** | Suppresses post-`compacted` `input_tokens = 0` sentinel frame to prevent `0%` flicker |
 | **Categorical Context Breakdown** | Not exposed locally by Codex CLI | **Unavailable** | Honestly omitted rather than fabricated |
 | **Prompt Cache% & Cache Anomaly** | Rollout single-request usage (MCP cumulative fallback only) | **Exact** | Flags `>25pp` drop on consecutive `>=10k`-token same-model turns within 5m; ignores compaction and cumulative fallback |

@@ -64,6 +64,8 @@ void describe('PARITY-01 & T-09: MCP statusline protocol, <20ms hot read, <200ms
     const outChunks: string[] = [];
     const ctx = createRuntimeContext({
       stdin,
+      nowMs: () => Date.parse('2026-11-28T12:00:00.000Z'),
+      utcOffsetMinutes: () => 480,
       stdout: {
         write(chunk: string): boolean {
           outChunks.push(chunk);
@@ -105,7 +107,15 @@ void describe('PARITY-01 & T-09: MCP statusline protocol, <20ms hot read, <200ms
       assert.deepEqual(templates.result, { resourceTemplates: [] });
 
       // Hot read latency budget (<20ms per call) + Codex wire contract + hard caps across 25 calls.
+      const fixedResetAtSec = Date.parse('2026-11-28T15:15:00.000Z') / 1000;
       const meta = sampleStatuslineMeta('0.172.0');
+      const stateMeta = meta[STATUSLINE_META_KEY] as {
+        account: {
+          rate_limits: Array<{ primary_limit: { resets_at: number }; secondary_limit: { resets_at: number } }>;
+        };
+      };
+      stateMeta.account.rate_limits[0]!.primary_limit.resets_at = fixedResetAtSec;
+      stateMeta.account.rate_limits[0]!.secondary_limit.resets_at = fixedResetAtSec + 300_300;
       const start = performance.now();
       for (let i = 0; i < 25; i += 1) {
         const resp = send({
@@ -119,6 +129,8 @@ void describe('PARITY-01 & T-09: MCP statusline protocol, <20ms hot read, <200ms
         assert.equal(contents[0]?.mimeType, 'application/json');
         const rawTreeJson = contents[0]?.text ?? 'null';
         assertValidCodexUiTreeJson(rawTreeJson, { allowV2: false });
+        assert.ok(rawTreeJson.includes('(resets 23:15)'), `expected UTC+8 reset label in ${rawTreeJson}`);
+        assert.ok(rawTreeJson.includes('(resets 12-02 10:40)'), `expected UTC+8 weekly reset label in ${rawTreeJson}`);
         const tree = JSON.parse(rawTreeJson) as UiTreeNode | null;
         assert.ok(tree !== null);
         const stats = measureUiTree(tree);

@@ -8,7 +8,7 @@
 
 ## 核心特性
 
-Codex CLI 内置 `[tui] status_line` 虽已支持自动换行，但缺少 5h/7d 配额重置倒计时与消耗节奏预测、Prompt Cache 命中率与骤降异常告警、上轮精确 TTFT、可见文本解码速率（`tok/s`）、进行中/已完成 Tools/Skills/MCP/Subagents 以及 Git 工作区脏状态统计。
+Codex CLI 内置 `[tui] status_line` 虽已支持自动换行，但缺少 5h/7d 配额本地重置时间、Prompt Cache 命中率与骤降异常告警、上轮精确 TTFT、可见文本解码速率（`tok/s`）、进行中/已完成 Tools/Skills/MCP/Subagents 以及 Git 工作区脏状态统计。`codex-hud` 主干严格对齐 Codex CLI 原生状态栏顺序（`model -> git -> context -> 5h -> 7d -> cost`），并将增强遥测（`perf`、`badges`、`activity`）顺次衔接在后。
 
 `codex-hud` 以单一纯函数 `SnapshotViewModel` 驱动 **5 个数值完全一致的渲染面**，同时坚守**零二进制补丁、零 PTY 劫持、零凭据接触、零网络外发、零外部运行时依赖**：
 
@@ -21,7 +21,7 @@ Codex CLI 内置 `[tui] status_line` 虽已支持自动换行，但缺少 5h/7d 
 ### 与官方内置底栏及 `yetone/magpie` 的共存
 
 - **原生 MCP 模式**：接管 Codex TUI 底栏，使用完整预设（`full` / `compact` / `agents` / `minimal` / `zen`）。
-- **外置伴随模式**：默认启用 **`supplement` 预设**（仅展示官方底栏缺失的 5h/7d 倒计时与节奏、Cache%/TTFT/`tok/s`、Git 脏计数、Tools/Skills/MCP/Subagents 与告警徽章），避免重复刷屏。由于 Codex 同一时刻仅允许 1 个 `status_line_provider`，`yetone/magpie` 用户既可在 `/statusline` 切至 `codex-hud`，也可保留 `magpie` 在底栏并同时运行 `codex-hud watch` / `tmux` / `-p` 零冲突互补。
+- **外置伴随模式**：默认启用 **`supplement` 预设**（仅展示官方底栏缺失的 Git 脏计数、带本地重置时间的 5h/7d 配额、Cache%/TTFT/`tok/s`、告警徽章以及 Tools/Skills/MCP/Subagents），避免重复刷屏。由于 Codex 同一时刻仅允许 1 个 `status_line_provider`，`yetone/magpie` 用户既可在 `/statusline` 切至 `codex-hud`，也可保留 `magpie` 在底栏并同时运行 `codex-hud watch` / `tmux` / `-p` 零冲突互补。
 
 ## 快速开始
 
@@ -73,18 +73,17 @@ codex-hud unwire    # 仅移除归属当前安装的条目，完整保留用户�
 | 预设 | 默认场景 | 包含行模块 | 特点 |
 | :--- | :--- | :--- | :--- |
 | `full` | 原生 MCP / 宽屏 | `identity`, `usage`, `activity`, `tools`, `skills`, `mcps`, `agents` | 完整遥测与活动明细 |
-| `compact` | 中等宽度终端 | `identity`, `usage`, `activity` | 紧凑三行摘要 |
+| `compact` | 中等宽度终端 | `identity`, `usage`, `activity` | 紧凑摘要行（身份、用量/遥测与活动） |
 | `agents` | 多智能体协作 | `identity`, `usage`, `agents`, `tools`, `mcps` | 突出子代理与工具调用 |
-| `minimal` | 窄屏终端 | `identity`, `usage` | 仅模型、徽章、上下文与配额 |
+| `minimal` | 窄屏终端 | `identity`, `usage` | 仅模型、上下文、配额与告警徽章 |
 | `zen` | 极简专注 | `usage` | 仅上下文与配额 |
-| `supplement` | 外置模式默认 | `identity`(git/perf/badges), `usage`(quota), `activity`, `tools`, `skills`, `mcps`, `agents` | 仅补充官方底栏缺失指标 |
+| `supplement` | 外置模式默认 | `identity`(git), `usage`(quota/perf/badges), `activity`, `tools`, `skills`, `mcps`, `agents` | 仅补充官方底栏缺失指标 |
 
 ## 指标保真度与诚实降级
 
 | 指标 | 主数据源 | 保真度 | 降级策略 |
 | :--- | :--- | :---: | :--- |
-| **5h / 7d 剩余与倒计时** | MCP `StatuslineState` / Rollout `token_count`（`limit_id="codex"`） | **Exact** | 首轮前跨最新 rollout 回退并标陈旧；API Key 无窗口时自动隐藏 |
-| **Quota Pace 消耗节奏** | 纯域窗口相对速率模型 | **Exact** | 窗口初期沉降期静默不误报；稳定后预测末余量 `~XX%` 或提前耗尽 `~0% <eta>` |
+| **5h / 7d 剩余与重置时间** | MCP `StatuslineState` / Rollout `token_count`（`limit_id="codex"`） | **Exact** | 按本地时区显示 `(resets HH:MM)` / `(resets MM-DD HH:MM)`，已过期显示 `(reset)`；首轮前跨最新 rollout 回退并标陈旧；API Key 无窗口时自动隐藏 |
 | **Context 占用与压缩** | MCP `StatuslineState` / Rollout `token_usage_record` + `token_count` | **Exact** | 屏蔽 `compacted` 后 `input_tokens = 0` 哨兵帧，杜绝 `0%` 闪烁 |
 | **分类 Context Breakdown** | Codex 本地协议未拆分 | **Unavailable** | 诚实省略，绝不虚构分类占比 |
 | **Cache% 与异常告警** | Rollout 单轮用量（MCP 累计值仅作冷启动回退） | **Exact** | 仅在同模型连续 `>=10k` 输入且 5 分钟内跌幅 `>25pp` 时告警；跨压缩与累计值不触发 |

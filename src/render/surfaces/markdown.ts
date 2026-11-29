@@ -2,7 +2,7 @@ import { formatCompactTokens, formatDurationMs } from '../../domain/telemetry.ts
 import { sanitizeTerminalText } from '../../domain/text.ts';
 import type { SnapshotViewModel } from '../../domain/view-model.ts';
 import { resolveMarkdownFileTargetLink } from '../file-link.ts';
-import { formatQuotaWindowPlain } from '../lines/usage.ts';
+import { formatQuotaResetSuffix } from '../lines/usage.ts';
 
 export interface MarkdownSnapshotOptions {
   readonly existsRegularFile?: (absPath: string) => boolean;
@@ -116,15 +116,22 @@ export function renderMarkdownSnapshot(
   }
   if (hasUsage && segs.has('quota') && vm.quota !== null) {
     for (const win of vm.quota.windows) {
-      displayLines.push(`| Quota (${escapeMdText(win.label)}) | ${escapeMdText(formatQuotaWindowPlain(win))} |`);
+      const safeLabel = escapeMdText(win.label);
+      const pct = Math.round(win.remainingPercent);
+      const suffix = formatQuotaResetSuffix(win);
+      const rendered = suffix.length > 0 ? `${safeLabel} ${pct}% ${suffix}` : `${safeLabel} ${pct}%`;
+      displayLines.push(`| Quota (${safeLabel}) | ${rendered} |`);
       const resetPart = win.resetsAtSec !== null ? `reset=${win.resetsAtSec}` : 'reset=none';
       const expPart = win.windowExpired ? 'expired' : 'active';
       digestLines.push(
-        `| Quota (${win.label}) | rem=${Math.round(win.remainingPercent)} used=${Math.round(win.usedPercent)} ${resetPart} ${expPart} |`,
+        `| Quota (${win.label}) | rem=${pct} used=${Math.round(win.usedPercent)} ${resetPart} ${expPart} |`,
       );
     }
   }
-  if (hasIdentity && segs.has('perf')) {
+  if (hasUsage && segs.has('cost') && vm.cost !== null) {
+    pushBoth(`| Cost | ${escapeMdText(vm.cost.formatted)} |`);
+  }
+  if (hasUsage && segs.has('perf')) {
     if (vm.performance.cache.hitPercent !== null) {
       const tag = vm.performance.cache.isCumulativeFallback ? '~' : '';
       pushBoth(`| Cache Hit | ${tag}${Math.round(vm.performance.cache.hitPercent)}% |`);
@@ -136,12 +143,9 @@ export function renderMarkdownSnapshot(
       pushBoth(`| Decode Speed | ${vm.performance.decodeTokensPerSec.toFixed(1)} tok/s |`);
     }
   }
-  if (hasUsage && segs.has('cost') && vm.cost !== null) {
-    pushBoth(`| Cost | ${escapeMdText(vm.cost.formatted)} |`);
-  }
   pushBoth('');
 
-  if (hasIdentity && segs.has('badges') && vm.badges.length > 0) {
+  if (hasUsage && segs.has('badges') && vm.badges.length > 0) {
     pushBoth('## Alerts');
     pushBoth('');
     for (const badge of vm.badges) {

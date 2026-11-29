@@ -361,7 +361,7 @@ export function resolveEffectiveConfig(cfg: HudConfig, options: ResolveEffective
     if (!mod) continue;
     for (const col of mod.requiredCollectors) {
       if (col === 'git' && !segmentSet.has('git')) continue;
-      if (col === 'hooks' && lineId === 'identity' && !segmentSet.has('badges')) continue;
+      if (col === 'hooks' && lineId === 'usage' && !segmentSet.has('badges')) continue;
       collectors.add(col);
     }
   }

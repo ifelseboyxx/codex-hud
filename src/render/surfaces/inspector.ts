@@ -137,8 +137,12 @@ export function renderInspectorFrame(vm: SnapshotViewModel, options: InspectorRe
     out.push(truncateToWidth(`${p.cyan}Quota:${p.reset} ${qText}${staleTag}`, width - 1));
   }
 
+  if (hasUsage && segs.has('cost') && vm.cost !== null) {
+    out.push(truncateToWidth(`${p.cyan}Cost:${p.reset} ${vm.cost.formatted}`, width - 1));
+  }
+
   const perfBits: string[] = [];
-  if (hasIdentity && segs.has('perf')) {
+  if (hasUsage && segs.has('perf')) {
     if (vm.performance.cache.hitPercent !== null) {
       const tag = vm.performance.cache.isCumulativeFallback ? '~' : '';
       perfBits.push(`cache ${tag}${Math.round(vm.performance.cache.hitPercent)}%`);
@@ -150,14 +154,11 @@ export function renderInspectorFrame(vm: SnapshotViewModel, options: InspectorRe
       perfBits.push(`decode ${vm.performance.decodeTokensPerSec.toFixed(1)} tok/s`);
     }
   }
-  if (hasUsage && segs.has('cost') && vm.cost !== null) {
-    perfBits.push(`cost ${vm.cost.formatted}`);
-  }
   if (perfBits.length > 0) {
     out.push(truncateToWidth(`${p.cyan}Telemetry:${p.reset} ${perfBits.join(' · ')}`, width - 1));
   }
 
-  if (hasIdentity && segs.has('badges') && vm.badges.length > 0) {
+  if (hasUsage && segs.has('badges') && vm.badges.length > 0) {
     const badgeStr = vm.badges.map((b) => `[${b.label}]`).join(' ');
     out.push(truncateToWidth(`${p.yellow}Alerts:${p.reset} ${badgeStr}`, width - 1));
   }

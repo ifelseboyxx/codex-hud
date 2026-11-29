@@ -1,27 +1,26 @@
 import type { ResolvedQuotaWindow } from '../../domain/quota.ts';
-import { formatCompactTokens, formatCountdownSeconds } from '../../domain/telemetry.ts';
+import { formatCompactTokens, formatDurationMs } from '../../domain/telemetry.ts';
 import type { SnapshotViewModel } from '../../domain/view-model.ts';
-import { type AnsiPalette, remainingPctColor, renderProgressBar, truncateToWidth, usedPctColor } from '../ansi.ts';
+import {
+  type AnsiPalette,
+  remainingPctColor,
+  renderProgressBar,
+  truncateToWidth,
+  usedPctColor,
+  visibleLen,
+} from '../ansi.ts';
 import { resolveLineBudget } from '../pack-line.ts';
+
+export function formatQuotaResetSuffix(win: ResolvedQuotaWindow): string {
+  if (win.windowExpired) return '(reset)';
+  if (win.resetLabel !== null) return `(resets ${win.resetLabel})`;
+  return '';
+}
 
 export function formatQuotaWindowPlain(win: ResolvedQuotaWindow): string {
   const pct = Math.round(win.remainingPercent);
-  const parts: string[] = [`${win.label} ${pct}%`];
-  if (win.windowExpired) {
-    parts.push('reset');
-  } else if (win.remainingSeconds !== null) {
-    parts.push(formatCountdownSeconds(win.remainingSeconds));
-  }
-  if (win.pace !== null) {
-    if (win.pace.status === 'depleted') {
-      parts.push('~0%');
-    } else if (win.pace.status === 'depleting' && win.pace.etaToZeroSec !== null) {
-      parts.push(`~0% ${formatCountdownSeconds(win.pace.etaToZeroSec)}`);
-    } else if (win.pace.status === 'on_track') {
-      parts.push(`~${Math.max(0, win.pace.projectedRemainingPct)}%`);
-    }
-  }
-  return parts.join(' ');
+  const suffix = formatQuotaResetSuffix(win);
+  return suffix.length > 0 ? `${win.label} ${pct}% ${suffix}` : `${win.label} ${pct}%`;
 }
 
 function formatContextSegment(vm: SnapshotViewModel, p: AnsiPalette): string | null {
@@ -42,23 +41,9 @@ function formatQuotaSegment(vm: SnapshotViewModel, p: AnsiPalette): string | nul
   const formatted = vm.quota.windows.map((win) => {
     const pct = Math.round(win.remainingPercent);
     const color = remainingPctColor(pct, p);
-    const timer = win.windowExpired
-      ? `${p.gray}reset${p.reset}`
-      : win.remainingSeconds !== null
-        ? `${p.gray}${formatCountdownSeconds(win.remainingSeconds)}${p.reset}`
-        : '';
-    let paceText = '';
-    if (win.pace !== null) {
-      if (win.pace.status === 'depleted') {
-        paceText = ` ${p.red}~0%${p.reset}`;
-      } else if (win.pace.status === 'depleting' && win.pace.etaToZeroSec !== null) {
-        paceText = ` ${p.red}~0% ${formatCountdownSeconds(win.pace.etaToZeroSec)}${p.reset}`;
-      } else if (win.pace.status === 'on_track') {
-        paceText = ` ${p.gray}~${Math.max(0, win.pace.projectedRemainingPct)}%${p.reset}`;
-      }
-    }
-    const timerSep = timer.length > 0 ? ` ${timer}` : '';
-    return `${p.gray}${win.label}${p.reset} ${color}${pct}%${p.reset}${timerSep}${paceText}`;
+    const suffix = formatQuotaResetSuffix(win);
+    const resetPart = suffix.length > 0 ? ` ${p.gray}${suffix}${p.reset}` : '';
+    return `${p.gray}${win.label}${p.reset} ${color}${pct}%${p.reset}${resetPart}`;
   });
   return formatted.join(` ${p.gray}·${p.reset} `);
 }
@@ -68,22 +53,76 @@ function formatCostSegment(vm: SnapshotViewModel, p: AnsiPalette): string | null
   return `${p.gray}cost${p.reset} ${p.magenta}${vm.cost.formatted}${p.reset}`;
 }
 
-export function renderUsageLine(vm: SnapshotViewModel, palette: AnsiPalette): string {
-  const segs = vm.enabledSegments;
+function formatPerfSegment(vm: SnapshotViewModel, p: AnsiPalette): string | null {
   const parts: string[] = [];
+  const { cache, lastTurnTtftMs, decodeTokensPerSec } = vm.performance;
+  if (cache.hitPercent !== null) {
+    const pctText = `${Math.round(cache.hitPercent)}%`;
+    const color = cache.anomalyDropPp !== null ? p.red : cache.hitPercent >= 75 ? p.green : p.yellow;
+    const tag = cache.isCumulativeFallback ? '~' : '';
+    parts.push(`${p.gray}cache:${p.reset}${color}${tag}${pctText}${p.reset}`);
+  }
+  if (lastTurnTtftMs !== null) {
+    parts.push(`${p.gray}ttft:${p.reset}${p.white}${formatDurationMs(lastTurnTtftMs)}${p.reset}`);
+  }
+  if (decodeTokensPerSec !== null) {
+    parts.push(`${p.gray}tps:${p.reset}${p.cyan}${decodeTokensPerSec.toFixed(1)}${p.reset}`);
+  }
+  return parts.length > 0 ? parts.join(` ${p.gray}·${p.reset} `) : null;
+}
+
+function formatBadgesSegment(vm: SnapshotViewModel, p: AnsiPalette): string | null {
+  if (vm.badges.length === 0) return null;
+  return vm.badges
+    .map((badge) => {
+      const color = badge.severity === 'danger' ? p.red : badge.severity === 'warning' ? p.yellow : p.gray;
+      return `${p.bold}${color}[${badge.label}]${p.reset}`;
+    })
+    .join(' ');
+}
+
+export function renderUsageLines(vm: SnapshotViewModel, palette: AnsiPalette): string[] {
+  const segs = vm.enabledSegments;
+  const nativeParts: string[] = [];
   if (segs.has('context')) {
     const c = formatContextSegment(vm, palette);
-    if (c !== null) parts.push(c);
+    if (c !== null) nativeParts.push(c);
   }
   if (segs.has('quota')) {
     const q = formatQuotaSegment(vm, palette);
-    if (q !== null) parts.push(q);
+    if (q !== null) nativeParts.push(q);
   }
   if (segs.has('cost')) {
     const cost = formatCostSegment(vm, palette);
-    if (cost !== null) parts.push(cost);
+    if (cost !== null) nativeParts.push(cost);
   }
-  if (parts.length === 0) return '';
+
+  const enhancedParts: string[] = [];
+  if (segs.has('perf')) {
+    const pf = formatPerfSegment(vm, palette);
+    if (pf !== null) enhancedParts.push(pf);
+  }
+  if (segs.has('badges')) {
+    const b = formatBadgesSegment(vm, palette);
+    if (b !== null) enhancedParts.push(b);
+  }
+
+  if (nativeParts.length === 0 && enhancedParts.length === 0) return [];
   const sep = ` ${palette.gray}│${palette.reset} `;
-  return truncateToWidth(parts.join(sep), resolveLineBudget(vm.config.termWidth));
+  const budget = resolveLineBudget(vm.config.termWidth);
+
+  if (nativeParts.length === 0) {
+    return [truncateToWidth(enhancedParts.join(sep), budget)];
+  }
+  if (enhancedParts.length === 0) {
+    return [truncateToWidth(nativeParts.join(sep), budget)];
+  }
+
+  const nativeLine = nativeParts.join(sep);
+  const enhancedLine = enhancedParts.join(sep);
+  const combined = `${nativeLine}${sep}${enhancedLine}`;
+  if (visibleLen(combined) <= budget) {
+    return [combined];
+  }
+  return [truncateToWidth(nativeLine, budget), truncateToWidth(enhancedLine, budget)];
 }
