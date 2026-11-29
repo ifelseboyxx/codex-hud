@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.3.1] - 2026-11-29
+
+### Fixed
+
+- **MCP `UiTree` Inline Spacing (`codex-cli 0.172+`)**: Replaced `row({ gap: 0 })` wrappers around styled **Inline Segment** nodes (`model`, `git`, `duration`, `perf`, `context`, `quota`, `cost`) and activity items with nested `{ type: "text", children }` containers so inter-span spaces stay inside a single Codex `InlineText` stream instead of being stripped at `row` child boundaries; updated the tools container to `row({ gap: 1, wrap: "wrap" })` with non-trailing `' |'` separators and standalone `(+N)` overflow nodes.
+- **Contract Tests & Host Docs**: Added a Codex `prepare.rs`/`text.rs` `InlineText` logical whitespace simulator (`renderCodexUiTreeText`) and `assertNoZeroGapRow` structural guard across `tests/mcp-uitree-contract.test.ts` and `tests/surface-parity.test.ts`, and documented the `row` vs nested `text` whitespace contract in `docs/host-contracts.md`.
+
 ## [v0.3.0] - 2026-11-29
 
 ### Added
