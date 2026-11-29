@@ -1,6 +1,6 @@
 {
   "name": "codex-hud",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Zero-credential live terminal HUD and native MCP statusline provider for OpenAI Codex CLI.",
   "keywords": [
     "cli",

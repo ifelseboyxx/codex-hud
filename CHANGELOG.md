@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.2.0] - 2026-11-29
+
+### Added
+
+- **Local Quota Reset Times**: Added DST-safe local reset timestamps formatted from `resets_at` across all 5 rendering surfaces (`(resets HH:MM)` on the same local day, `(resets MM-DD HH:MM)` on another day, or `(reset)` when expired), powered by pure `utcOffsetMinutes` timezone offset injection via `RuntimeContext` and `SnapshotViewModelOptions`.
+
+### Changed
+
+- **Codex CLI Native Segment Alignment**: Reordered inline segments and all 5 parity surfaces (`mcp-uitree`, `ansi-bar`, `tmux-bar`, `inspector`, `markdown`) to match the canonical Codex CLI `StatusLineItem` order (`model -> git -> context -> 5h -> 7d -> cost`), placing `codex-hud` enhanced telemetry (`perf`, `badges`) and `activity` cleanly afterward without interrupting the native backbone. Multi-line ANSI and v2 MCP `UiTree` views wrap enhanced telemetry onto a dedicated balanced row when needed to prevent truncation on 112-120 column terminals.
+
+### Removed
+
+- **Quota Countdown & Pace Forecast Clutter**: Removed relative quota countdowns (`1h45m`, `3d20h`) and quota pace forecasts (`~41%`, `~0% 3h9m`) from all surfaces, along with `QuotaPaceForecast`, `QuotaPaceStatus`, `ResolvedQuotaWindow.remainingSeconds`, and `formatCountdownSeconds` from the pre-1.0 domain API.
+
 ## [v0.1.1] - 2026-11-28
 
 ### Fixed
