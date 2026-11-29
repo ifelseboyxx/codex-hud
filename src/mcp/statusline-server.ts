@@ -10,6 +10,7 @@ import { createDefaultHudConfig, resolveEffectiveConfig } from '../domain/config
 import { CODEX_HUD_VERSION, isPlainObject } from '../domain/guards.ts';
 import type { HudConfig } from '../domain/schema.ts';
 import type { SessionState } from '../domain/session-state.ts';
+import { truncatePlainChars } from '../domain/text.ts';
 import { buildSnapshotViewModel } from '../domain/view-model.ts';
 import type { RuntimeContext } from '../platform/runtime-context.ts';
 import {
@@ -27,6 +28,7 @@ export const STATUSLINE_TOOL_NAME: string = 'codex_hud_statusline';
 export const STATUSLINE_RESOURCE_URI: string = 'ui://codex-hud/footer';
 const ENRICHMENT_REFRESH_INTERVAL_MS = 1500;
 const CONFIG_REFRESH_INTERVAL_MS = 5000;
+const MAX_FIRST_SEEN_THREADS = 64;
 
 export interface McpStatuslineServerOptions {
   readonly adapter?: McpEnrichedTelemetryAdapter;
@@ -52,6 +54,19 @@ export function createMcpStatuslineServer(
   let pendingTimer: ReturnType<typeof setTimeout> | null = null;
   let refreshInFlight = false;
   let isClosed = false;
+  const firstSeenByThread = new Map<string, number>();
+
+  const rememberThreadFirstSeen = (rawKey: string, nowMs: number): number => {
+    const key = truncatePlainChars(rawKey, 256);
+    const existing = firstSeenByThread.get(key);
+    if (existing !== undefined) return existing;
+    if (firstSeenByThread.size >= MAX_FIRST_SEEN_THREADS) {
+      const oldest = firstSeenByThread.keys().next().value;
+      if (oldest !== undefined) firstSeenByThread.delete(oldest);
+    }
+    firstSeenByThread.set(key, nowMs);
+    return nowMs;
+  };
 
   const scheduleBackgroundRefresh = (state: SessionState): void => {
     if (isClosed) return;
@@ -100,11 +115,19 @@ export function createMcpStatuslineServer(
       }
       adapter.setHostState(hostState);
       scheduleBackgroundRefresh(hostState);
-      const merged = adapter.getMergedInMemory(hostState);
+      const rawMerged = adapter.getMergedInMemory(hostState);
+      if (rawMerged === null) {
+        lastMergedState = null;
+        return null;
+      }
+      const threadKey = rawMerged.threadId ?? rawMerged.cwd;
+      const merged =
+        rawMerged.sessionStartedAtMs === null && threadKey !== null
+          ? { ...rawMerged, sessionStartedAtMs: rememberThreadFirstSeen(threadKey, nowMs) }
+          : rawMerged;
       lastMergedState = merged;
-      if (merged === null) return null;
       const eff = resolveEffectiveConfig(cachedConfig, { detectedColorMode: 'none' });
-      const vm = buildSnapshotViewModel(merged, eff, nowMs, { utcOffsetMinutes: ctx.utcOffsetMinutes });
+      const vm = buildSnapshotViewModel(merged, eff, nowMs);
       return renderMcpUiTree(vm);
     } catch {
       return createFallbackUiTree('codex-hud');
@@ -115,7 +138,7 @@ export function createMcpStatuslineServer(
     try {
       if (lastMergedState === null) return 'codex-hud: waiting for active session statusline state.';
       const eff = resolveEffectiveConfig(cachedConfig, { detectedColorMode: 'none' });
-      const vm = buildSnapshotViewModel(lastMergedState, eff, ctx.nowMs(), { utcOffsetMinutes: ctx.utcOffsetMinutes });
+      const vm = buildSnapshotViewModel(lastMergedState, eff, ctx.nowMs());
       const text = renderPlainStatuslineSummary(vm);
       return text.length > 0 ? text : 'codex-hud: active session idle.';
     } catch {

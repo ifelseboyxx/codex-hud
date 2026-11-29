@@ -271,6 +271,7 @@ export function parseCachedRolloutAccumulator(raw: unknown): RolloutAccumulator 
   const decodeTokensPerSec = nullableFiniteNum(raw.decodeTokensPerSec);
   const decodeSampleTokens = nullableFiniteNum(raw.decodeSampleTokens);
   const decodeSampleMs = nullableFiniteNum(raw.decodeSampleMs);
+  const sessionStartedAtMs = raw.sessionStartedAtMs === undefined ? null : nullableFiniteNum(raw.sessionStartedAtMs);
   const updatedAtMs = nullableFiniteNum(raw.updatedAtMs);
   const tokenTotals = parseCachedTokenTotals(raw.tokenTotals);
   const latestRequestUsage = parseCachedRequestSample(raw.latestRequestUsage);
@@ -294,6 +295,7 @@ export function parseCachedRolloutAccumulator(raw: unknown): RolloutAccumulator 
     decodeTokensPerSec === undefined ||
     decodeSampleTokens === undefined ||
     decodeSampleMs === undefined ||
+    sessionStartedAtMs === undefined ||
     updatedAtMs === undefined ||
     tokenTotals === undefined ||
     latestRequestUsage === undefined ||
@@ -332,6 +334,7 @@ export function parseCachedRolloutAccumulator(raw: unknown): RolloutAccumulator 
     decodeSampleTokens,
     decodeSampleMs,
     ...collections,
+    sessionStartedAtMs,
     updatedAtMs,
   };
 }

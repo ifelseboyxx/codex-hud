@@ -59,6 +59,10 @@ export interface RawGitState {
   readonly staged: number;
   readonly unstaged: number;
   readonly untracked: number;
+  readonly deleted: number;
+  readonly renamed: number;
+  readonly conflicted: number;
+  readonly stash: number;
   readonly ahead: number;
   readonly behind: number;
 }
@@ -134,6 +138,7 @@ export interface SessionState {
   readonly loadedMcpServers: readonly string[];
   readonly loadedSkills: readonly string[];
   readonly pendingApproval: RawPendingApproval | null;
+  readonly sessionStartedAtMs: number | null;
   readonly updatedAtMs: number | null;
 }
 
@@ -177,6 +182,7 @@ export function createEmptySessionState(source: SessionSource = 'passive'): Sess
     loadedMcpServers: [],
     loadedSkills: [],
     pendingApproval: null,
+    sessionStartedAtMs: null,
     updatedAtMs: null,
   };
 }

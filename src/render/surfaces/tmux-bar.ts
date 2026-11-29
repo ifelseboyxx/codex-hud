@@ -1,8 +1,11 @@
-import { formatCompactTokens, formatDurationMs } from '../../domain/telemetry.ts';
+import { formatCompactTokens, formatSessionElapsed } from '../../domain/telemetry.ts';
 import { escapeTmuxText } from '../../domain/text.ts';
 import type { SnapshotViewModel } from '../../domain/view-model.ts';
-import { formatActivitySummaryTokens } from '../lines/activity.ts';
-import { formatQuotaWindowPlain } from '../lines/usage.ts';
+import { buildActivitySummaryCategories } from '../lines/activity.ts';
+import { formatLocationPlain, formatModelPlain, formatPerfPlainParts } from '../lines/identity.ts';
+import { formatContextPctText, formatQuotaWindowPlain } from '../lines/usage.ts';
+
+const TMUX_BAR_WIDTH = 10;
 
 function tmuxStyle(style: string, rawText: string, colored: boolean): string {
   const safe = escapeTmuxText(rawText);
@@ -22,6 +25,13 @@ function tmuxRemainingColor(pct: number): string {
   return 'fg=green';
 }
 
+function buildTmuxContextBar(pct: number): string {
+  const clamped = Math.max(0, Math.min(100, pct));
+  let filled = Math.round((clamped / 100) * TMUX_BAR_WIDTH);
+  if (clamped > 0 && filled === 0) filled = 1;
+  return `${'█'.repeat(filled)}${'░'.repeat(Math.max(0, TMUX_BAR_WIDTH - filled))}`;
+}
+
 export function renderTmuxBar(vm: SnapshotViewModel): string {
   const colored = vm.config.resolvedColorMode !== 'none';
   const segs = vm.enabledSegments;
@@ -29,50 +39,24 @@ export function renderTmuxBar(vm: SnapshotViewModel): string {
 
   if (vm.enabledLines.includes('identity')) {
     if (segs.has('model')) {
-      if (vm.model.name !== null) {
-        const tags = [vm.model.effort, vm.model.serviceTier, vm.model.mode].filter((t): t is string => t !== null);
-        const label = tags.length > 0 ? `${vm.model.name} (${tags.join(' · ')})` : vm.model.name;
-        parts.push(tmuxStyle('fg=cyan,bold', label, colored));
-      } else {
-        parts.push(tmuxStyle('fg=colour245', vm.runState, colored));
+      const label = formatModelPlain(vm.model, vm.runState);
+      parts.push(tmuxStyle(vm.model.name !== null ? 'fg=cyan,bold' : 'fg=colour245', label, colored));
+    }
+    if (segs.has('git')) {
+      const loc = formatLocationPlain(vm.cwdBasename, vm.git);
+      if (loc.length > 0) {
+        const style = vm.git !== null ? (vm.git.dirty ? 'fg=yellow' : 'fg=green') : 'fg=blue,bold';
+        parts.push(tmuxStyle(style, loc, colored));
       }
     }
-    if (segs.has('git') && vm.git !== null) {
-      parts.push(tmuxStyle(vm.git.dirty ? 'fg=yellow' : 'fg=green', `git:${vm.git.summary}`, colored));
-    }
-  }
-
-  if (vm.enabledLines.includes('usage')) {
-    if (segs.has('context') && vm.context.usedPercent !== null) {
-      const pct = Math.round(vm.context.usedPercent);
-      const tokPart =
-        vm.context.usedTokens !== null && vm.context.effectiveWindow !== null
-          ? ` (${formatCompactTokens(vm.context.usedTokens)}/${formatCompactTokens(vm.context.effectiveWindow)})`
-          : '';
-      parts.push(tmuxStyle(tmuxUsedColor(pct), `ctx ${pct}%${tokPart}`, colored));
-    }
-    if (segs.has('quota') && vm.quota !== null) {
-      for (const win of vm.quota.windows) {
-        parts.push(
-          tmuxStyle(tmuxRemainingColor(Math.round(win.remainingPercent)), formatQuotaWindowPlain(win), colored),
-        );
+    if (segs.has('duration') && vm.elapsedSeconds !== null) {
+      const dur = formatSessionElapsed(vm.elapsedSeconds);
+      if (dur.length > 0) {
+        parts.push(tmuxStyle('fg=white', `◷ ${dur}`, colored));
       }
-    }
-    if (segs.has('cost') && vm.cost !== null) {
-      parts.push(tmuxStyle('fg=magenta', `cost ${vm.cost.formatted}`, colored));
     }
     if (segs.has('perf')) {
-      const bits: string[] = [];
-      if (vm.performance.cache.hitPercent !== null) {
-        const tag = vm.performance.cache.isCumulativeFallback ? '~' : '';
-        bits.push(`cache:${tag}${Math.round(vm.performance.cache.hitPercent)}%`);
-      }
-      if (vm.performance.lastTurnTtftMs !== null) {
-        bits.push(`ttft:${formatDurationMs(vm.performance.lastTurnTtftMs)}`);
-      }
-      if (vm.performance.decodeTokensPerSec !== null) {
-        bits.push(`tps:${vm.performance.decodeTokensPerSec.toFixed(1)}`);
-      }
+      const bits = formatPerfPlainParts(vm);
       if (bits.length > 0) {
         const style = vm.performance.cache.anomalyDropPp !== null ? 'fg=red,bold' : 'fg=colour250';
         parts.push(tmuxStyle(style, bits.join(' · '), colored));
@@ -91,27 +75,43 @@ export function renderTmuxBar(vm: SnapshotViewModel): string {
     }
   }
 
-  if (vm.enabledLines.includes('activity')) {
-    const actBits = formatActivitySummaryTokens(vm);
-    const hasFail = vm.activity.summary.toolsFailed > 0 || vm.activity.summary.mcpsFailed > 0;
-    if (actBits.length > 0) {
-      parts.push(tmuxStyle(hasFail ? 'fg=yellow' : 'fg=colour245', actBits.join(' · '), colored));
+  if (vm.enabledLines.includes('usage')) {
+    if (segs.has('context') && vm.context.usedPercent !== null) {
+      const clamped = Math.max(0, Math.min(100, vm.context.usedPercent));
+      const bar = buildTmuxContextBar(clamped);
+      const tokPart =
+        vm.context.usedTokens !== null && vm.context.effectiveWindow !== null
+          ? ` (${formatCompactTokens(vm.context.usedTokens)}/${formatCompactTokens(vm.context.effectiveWindow)})`
+          : '';
+      parts.push(
+        tmuxStyle(tmuxUsedColor(clamped), `Context ${bar} ${formatContextPctText(clamped)}${tokPart}`, colored),
+      );
     }
-  } else {
-    const allTokens = formatActivitySummaryTokens(vm);
-    const filtered = allTokens.filter((tok) => {
-      if (tok.startsWith('tools:')) return vm.enabledLines.includes('tools');
-      if (tok.startsWith('skills:')) return vm.enabledLines.includes('skills');
-      if (tok.startsWith('mcps:')) return vm.enabledLines.includes('mcps');
-      if (tok.startsWith('agents:')) return vm.enabledLines.includes('agents');
-      return false;
-    });
-    if (filtered.length > 0) {
-      parts.push(tmuxStyle('fg=colour245', filtered.join(' · '), colored));
+    if (segs.has('quota') && vm.quota !== null && vm.quota.windows.length > 0) {
+      const renderedWindows = vm.quota.windows.map((win) =>
+        tmuxStyle(tmuxRemainingColor(Math.round(win.remainingPercent)), formatQuotaWindowPlain(win), colored),
+      );
+      const subSep = colored ? ' #[fg=colour240]|#[default] ' : ' | ';
+      parts.push(renderedWindows.join(subSep));
+    }
+    if (segs.has('cost') && vm.cost !== null) {
+      parts.push(tmuxStyle('fg=magenta', `cost ${vm.cost.formatted}`, colored));
     }
   }
 
+  const allCats = buildActivitySummaryCategories(vm);
+  const selectedCats = vm.enabledLines.includes('activity')
+    ? allCats
+    : allCats.filter((cat) => vm.enabledLines.includes(cat.kind));
+  if (selectedCats.length > 0) {
+    const actBits = selectedCats.map((cat) =>
+      cat.kind === 'tools' && cat.detailList !== null ? cat.detailList : cat.header,
+    );
+    const hasFail = selectedCats.some((cat) => cat.hasFailure);
+    parts.push(tmuxStyle(hasFail ? 'fg=yellow' : 'fg=colour245', actBits.join(' │ '), colored));
+  }
+
   if (parts.length === 0) return '';
-  const sep = colored ? ' #[fg=colour240]|#[default] ' : ' | ';
+  const sep = colored ? ' #[fg=colour240]│#[default] ' : ' │ ';
   return parts.join(sep);
 }

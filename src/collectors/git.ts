@@ -31,6 +31,10 @@ export function parseGitPorcelainV2(stdout: string): RawGitState | null {
   let staged = 0;
   let unstaged = 0;
   let untracked = 0;
+  let deleted = 0;
+  let renamed = 0;
+  let conflicted = 0;
+  let stash = 0;
 
   for (const rawLine of stdout.split(/\r?\n/)) {
     if (rawLine.startsWith('# branch.oid ')) {
@@ -48,12 +52,30 @@ export function parseGitPorcelainV2(stdout: string): RawGitState | null {
         ahead = Number.parseInt(match[1], 10);
         behind = Number.parseInt(match[2], 10);
       }
-    } else if (rawLine.startsWith('1 ') || rawLine.startsWith('2 ') || rawLine.startsWith('u ')) {
+    } else if (rawLine.startsWith('# stash ')) {
+      const count = Number.parseInt(rawLine.slice('# stash '.length).trim(), 10);
+      if (Number.isFinite(count) && count > 0) stash = count;
+    } else if (rawLine.startsWith('u ')) {
+      conflicted += 1;
+    } else if (rawLine.startsWith('1 ') || rawLine.startsWith('2 ')) {
       const xy = rawLine.slice(2, 4);
       const x = xy[0] ?? '.';
       const y = xy[1] ?? '.';
-      if (x !== '.') staged += 1;
-      if (y !== '.') unstaged += 1;
+      if (x === 'R' || x === 'C') {
+        staged += 1;
+        renamed += 1;
+      } else if (x === 'D') {
+        staged += 1;
+        deleted += 1;
+      } else if (x !== '.' && x !== '?') {
+        staged += 1;
+      }
+      if (y === 'D') {
+        unstaged += 1;
+        deleted += 1;
+      } else if (y !== '.' && y !== '?') {
+        unstaged += 1;
+      }
     } else if (rawLine.startsWith('? ')) {
       untracked += 1;
     }
@@ -63,8 +85,8 @@ export function parseGitPorcelainV2(stdout: string): RawGitState | null {
     branch = oid.slice(0, 7);
   }
   if (branch === null || branch.length === 0) return null;
-  const dirty = staged > 0 || unstaged > 0 || untracked > 0;
-  return { branch, detached, dirty, staged, unstaged, untracked, ahead, behind };
+  const dirty = staged > 0 || unstaged > 0 || deleted > 0 || renamed > 0 || untracked > 0 || conflicted > 0;
+  return { branch, detached, dirty, staged, unstaged, untracked, deleted, renamed, conflicted, stash, ahead, behind };
 }
 
 function nullDeviceForPlatform(platform: NodeJS.Platform): string {
@@ -104,6 +126,7 @@ function buildGitStatusArgs(platform: NodeJS.Platform): string[] {
     'status',
     '--porcelain=v2',
     '--branch',
+    '--show-stash',
   ];
 }
 

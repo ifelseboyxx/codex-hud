@@ -5,7 +5,7 @@
 # codex-hud
 
 **A zero-credential live terminal HUD and native MCP Statusline Provider for OpenAI Codex CLI.**<br>
-Native-aligned model, Git, context, 5h/7d local reset times, cache/TTFT/decode speed, and invoked tools, skills &amp; MCPs — zero network, zero runtime dependencies.
+Live model capsule, folder + Git status, session duration (`◷`), decode `token/s` / TTFT / Cache%, 10-cell Context bar, 5h/7d quota countdown + depletion pace (`~0% ETA`), and invoked tools, skills &amp; MCPs — zero network, zero runtime dependencies.
 
 [![CI](https://github.com/ifelseboyxx/codex-hud/actions/workflows/ci.yml/badge.svg)](https://github.com/ifelseboyxx/codex-hud/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -16,17 +16,17 @@ Native-aligned model, Git, context, 5h/7d local reset times, cache/TTFT/decode s
 
 [Install & Upgrade](#install--upgrade) · [What you see](#what-you-see) · [Overflow inspector](#overflow-inspector) · [Configure](#configure) · [Uninstall](#uninstall) · [简体中文](README.zh-CN.md)
 
-<img src="assets/preview.svg" width="100%" alt="codex-hud terminal preview showing Codex-aligned identity, context bar, 5h/7d local reset times, cache hit rate, TTFT, decode speed, tools, skills, MCP servers, agents, and tmux supplement bar">
+<img src="assets/preview.svg" width="100%" alt="codex-hud terminal preview showing model capsule, folder and Git status, session duration, decode token/s, TTFT, Cache%, 10-cell Context progress bar, 5h/7d quota countdown and depletion ETA, tools, skills, MCP servers, agents, and tmux supplement bar">
 <br>
-<sub>Live <code>full</code> preset and <code>tmux --preset supplement</code> bar: Codex-aligned backbone, local reset times, telemetry, and active tools/skills/MCPs/agents</sub>
+<sub>Live <code>full</code> preset and <code>tmux --preset supplement</code> bar: identity &amp; performance telemetry, 10-cell Context bar, 5h/7d quota pace, and active tools/skills/MCPs/agents</sub>
 
 </div>
 
 ## Why
 
-Codex CLI's built-in `[tui] status_line` wraps cleanly, but omits 5h/7d local reset times, single-request prompt-cache hit rate and anomaly alerts, last-turn TTFT, visible-text decode speed (`tok/s`), working-tree Git dirty counts, and which tools, skills, MCP servers, or subagents are active in the current session.
+Codex CLI's built-in `[tui] status_line` wraps cleanly, but omits workspace + Git dirty/stash indicators, session elapsed duration (`◷`), decode throughput (`token/s`), last-turn TTFT, single-request prompt-cache hit rate and anomaly alerts, visual 10-cell Context progress bars, 5h/7d quota countdowns with depletion pace (`~0% ETA`), and which tools, skills, MCP servers, or subagents are active in the current session.
 
-`codex-hud` aligns its core backbone directly with native Codex CLI statusline order (`model -> git -> context -> 5h -> 7d -> cost`) and appends enhanced telemetry and invoked activity cleanly afterward — powered by one pure `SnapshotViewModel` across **5 parity surfaces**, with **zero binary patching, zero PTY wrapping, zero credential contact, zero network calls, and zero external runtime dependencies**.
+`codex-hud` organizes metrics into clean semantic rows (`[Model] │ folder git:(...) │ ◷ duration │ token/s · TTFT · Cache%` followed by `Context █░░░░░░░░░ % │ 5h | 7d` and invoked activity) — powered by one pure `SnapshotViewModel` across **5 parity surfaces**, with **zero binary patching, zero PTY wrapping, zero credential contact, zero network calls, and zero external runtime dependencies**.
 
 ### Coexistence with Official Footer & `yetone/magpie`
 
@@ -35,29 +35,31 @@ Codex CLI's built-in `[tui] status_line` wraps cleanly, but omits 5h/7d local re
 
 ## What you see
 
-In native Codex CLI (`S1`, `full` preset), the status line keeps Codex's native order up front, then adds performance telemetry and invoked activity (showing call frequencies and only invoked skills/MCPs, without dumping dozens of idle entries):
+In native Codex CLI (`S1`, `full` preset — multi-row `col` on `>= 0.174.0`, auto-wrapping `row` on `0.171–0.173`), identity & performance sit up front, followed by the 10-cell Context bar, 5h/7d quota countdown + depletion ETA, and invoked activity (showing call frequencies and only invoked skills/MCPs without idle clutter):
 
 ```text
-gpt-5.3-codex (high · Fast) │ git:main +2 ~3 ?1 ^1 │ ctx 34% (162k/475k) │ 5h 76% (resets 15:15) │ 7d 52% (resets 12-02 02:40) │ cost $0.42 │ cache:98% · ttft:2.5s · tps:52.4 │ [cmp:1] │ tools:*1/3 (*exec x2, apply_patch) │ skills:2/4 (codebase-design x2, tdd) │ mcps:2/3 (*context7, github) │ agents:*1/2
+[gpt-5.3-codex ◕ high · Fast] │ codex-hud git:(main +!?$ ↑1) │ ◷ 15m │ 52.4 token/s · TTFT 2.5s · Cache 98% │ [cmp:1]
+Context ███░░░░░░░ 34% (162k/475k) │ 5h: 76% left (3h15m) | 7d: 42% left (4d7h · ~0% 1d23h) │ cost $0.42
+◐ exec ×2 | ✓ apply_patch ×1
+✓ Skills (2/4): codebase-design ×2, tdd │ ◐ MCPs (2/3): ◐ context7, github │ Agents (◐1/2): ◐ security_audit, ✓ test_runner
 ```
 
-In companion ANSI mode (`codex-hud bar --preset full`), enhanced telemetry wraps cleanly on 112–120 col panes and expands per-item detail lines underneath:
+In companion ANSI mode (`codex-hud bar --preset full`), per-item detail lines expand cleanly underneath:
 
 ```text
-gpt-5.3-codex (high · Fast) │ git:main +2 ~3 ?1 ^1
-ctx ███░░░░░ 34% (162k/475k) │ 5h 76% (resets 15:15) · 7d 52% (resets 12-02 02:40) │ cost $0.42
-cache:98% · ttft:2.5s · tps:52.4 │ [cmp:1]
-act tools *1/3 · skills 2/4 · mcps 2/3 · agents *1/2
-tools ▸ exec(pnpm verify) · ✓ apply_patch(src/domain/quota.ts) 300ms · ✓ exec(src/render/ansi.ts) 800ms
-skills $codebase-design x2 · $tdd · codex-hud · security-and-hardening
-mcps ▸ context7:query-docs · ✓ github:get_pr · ○ sqlite
-agents ▸ security_audit:reviewer (gpt-5.3-codex) · ✓ test_runner:verifier (gpt-5.3-codex)
+[gpt-5.3-codex ◕ high · Fast] │ codex-hud git:(main +!?$ ↑1) │ ◷ 15m │ 52.4 token/s · TTFT 2.5s · Cache 98% │ [cmp:1]
+Context ███░░░░░░░ 34% (162k/475k) │ 5h: 76% left (3h15m) | 7d: 42% left (4d7h · ~0% 1d23h) │ cost $0.42
+Tools ◐1/3 │ ✓ Skills (2/4) │ ◐ MCPs (2/3) │ Agents (◐1/2)
+◐ exec(pnpm verify) | ✓ apply_patch(src/domain/quota.ts) 300ms | ✓ exec(src/render/ansi.ts) 800ms
+Skills (4): $codebase-design ×2, $tdd, codex-hud, security-and-hardening
+MCPs (3): ◐ context7:query-docs | ✓ github:get_pr | ○ sqlite
+Agents: ◐ security_audit:reviewer (gpt-5.3-codex) | ✓ test_runner:verifier (gpt-5.3-codex)
 ```
 
-- **Identity (`identity`)** — model, reasoning effort, fast service tier (`Fast`, suppressing default `normal`), collaboration mode, and non-locking Git status (`branch +staged ~unstaged ?untracked ^ahead vbehind`)
-- **Usage & Telemetry (`usage`)** — color-coded Context Budget (`used/effectiveWindow`), 5h/7d remaining quotas with DST-safe local reset times (`(resets HH:MM)` same day, `(resets MM-DD HH:MM)` cross-day, `(reset)` expired), host-reported session cost (with offline USD/CNY conversion), prompt-cache hit rate (`cache:` with anomaly detection), last-turn `ttft`, visible-text decode speed (`tps`, tokens/sec), and alert badges (`[! Approval]`, `[cmp:N]`, `[cache -Npp]`, `[sessions:N]`)
-- **Activity Summary (`activity`)** — symmetric `invoked/total` counts and inline names sorted by running status then call frequency: `tools` aggregated by tool name (`*exec x2, apply_patch`), invoked `skills` (`skills:2/39 (codebase-design x2, tdd)`), invoked `mcps` (`mcps:2/5 (*context7, github)`), and `agents` (`agents:*1/2`), with a 12-item safety cap per category and zero idle skill/MCP clutter
-- **Detail Lines (`tools`, `skills`, `mcps`, `agents`)** — width-packed per-target tool calls, explicit (`$`) / implicit (`~`) / loaded skills, mounted (`○`) and active (`▸`/`✓`/`✗`) MCP calls, and subagent states with clickable OSC 8 `+N more` links in companion ANSI views
+- **Identity & Telemetry (`identity`)** — bracketed model capsule with effort-tier glyph (`◔ low` / `◑ medium` / `◕ high` / `● xhigh` / `✦ max`) and `Fast` tier, workspace folder + non-locking Git status (`codex-hud git:(main +!?$ ↑1)` with compact `=+!->?$` and `↑↓` flags), elapsed session duration (`◷ 15m`, `◷ 10h 35m`), decode speed (`52.4 token/s`), last-turn `TTFT`, single-request `Cache%` (with `!` anomaly alert), and alert badges (`[! Approval]`, `[cmp:N]`, `[! Cache -Npp]`)
+- **Usage (`usage`)** — color-coded 10-cell `Context █░░░░░░░░░ 34% (162k/475k)` budget bar, `5h` and `7d` remaining quotas with reset countdown and depletion pace ETA (`5h: 76% left (3h15m) | 7d: 42% left (4d7h · ~0% 1d23h)`, `(reset)` when expired, omitting parentheses at `100%`), and host-reported session cost (with offline USD/CNY conversion)
+- **Activity Summary (`activity`)** — status icons (`◐` running, `✓` completed, `✗` failed) and `×N` frequencies: invoked tools (`◐ exec ×2 | ✓ apply_patch ×1`), symmetric `invoked/total` skills (`✓ Skills (2/4): codebase-design ×2, tdd`), MCP servers (`◐ MCPs (2/3): ◐ context7, github`), and subagents, with a 12-item safety cap per category and zero idle clutter
+- **Detail Lines (`tools`, `skills`, `mcps`, `agents`)** — width-packed per-target tool calls, explicit (`$`) / implicit (`~`) / loaded skills, mounted (`○`) and active (`◐`/`✓`/`✗`) MCP calls, and subagent states with clickable OSC 8 `+N more` links in companion ANSI views
 
 ### Presets
 
@@ -65,22 +67,23 @@ agents ▸ security_audit:reviewer (gpt-5.3-codex) · ✓ test_runner:verifier (
 | :--- | :--- | :--- | :--- | :--- |
 | `full` *(default)* | Native MCP / wide pane | `identity`, `usage`, `activity`, `tools`, `skills`, `mcps`, `agents` | All enabled | Complete telemetry and activity |
 | `compact` | Medium pane | `identity`, `usage`, `activity` | All enabled | Summary rows with inline invoked tool/skill/MCP names |
-| `agents` | Multi-agent workflows | `identity`, `usage`, `agents`, `tools`, `mcps` | `model`, `git`, `context`, `quota`, `perf`, `badges` | Subagents, tools, and MCP calls first |
-| `minimal` | Small terminal | `identity`, `usage` | `model`, `context`, `quota`, `badges` | Core model, context, quota, and alerts |
+| `agents` | Multi-agent workflows | `identity`, `usage`, `agents`, `tools`, `mcps` | `model`, `git`, `duration`, `perf`, `badges`, `context`, `quota` | Subagents, tools, and MCP calls first |
+| `minimal` | Small terminal | `identity`, `usage` | `model`, `duration`, `badges`, `context`, `quota` | Core model, duration, context, quota, and alerts |
 | `zen` | Distraction-free | `usage` | `context`, `quota` | Context and quota only (skips Git & Hooks collectors) |
-| `supplement` | External companion default | `identity`, `usage`, `activity`, `tools`, `skills`, `mcps`, `agents` | `git`, `quota`, `perf`, `badges` | Only metrics absent from built-in Codex footer |
+| `supplement` | External companion default | `identity`, `usage`, `activity`, `tools`, `skills`, `mcps`, `agents` | `git`, `duration`, `perf`, `badges`, `quota` | Only metrics absent from built-in Codex footer |
 
 <details>
 <summary><strong>Metric fidelity &amp; honest degradation</strong></summary>
 
 | Metric | Primary Source | Fidelity | Degradation Policy |
 | :--- | :--- | :---: | :--- |
-| **5h / 7d Quota & Reset Time** | MCP `StatuslineState` / Rollout `token_count` (`limit_id="codex"`) | **Exact** | Displays local `(resets HH:MM)` / `(resets MM-DD HH:MM)` at exact minute or `(reset)` when expired; cross-session fallback marked stale before turn 1; auto-hidden on API-key plans without windows |
+| **5h / 7d Quota & Pace ETA** | MCP `StatuslineState` / Rollout `token_count` (`limit_id="codex"`) | **Exact** (remaining & countdown) / **Forecast** (`~0% ETA`) | Shows countdown (`3h51m`, `4d7h`), appends `· ~0% ETA` when projected burn exceeds `1.05x` (settling guard prevents early-window spikes), shows `(reset)` when expired, omits parens at `100%`; auto-hidden on API-key plans |
+| **Session Duration (`◷`)** | Rollout header `session_meta.timestamp` (fallback: rollout filename / SQLite `created_at` / MCP first-seen) | **Exact** | Extracted from the already-read 4 KiB rollout prefix (zero extra disk I/O even on `>4 MiB` rollouts) |
 | **Context Budget & Compaction** | MCP `StatuslineState` / Rollout `token_usage_record` + `token_count` | **Exact** | Suppresses post-`compacted` `input_tokens = 0` sentinel frame to prevent `0%` flicker |
 | **Categorical Context Breakdown** | Not exposed locally by Codex CLI | **Unavailable** | Honestly omitted rather than fabricated |
 | **Prompt Cache% & Cache Anomaly** | Rollout single-request usage (MCP cumulative fallback only) | **Exact** | Flags `>25pp` drop on consecutive `>=10k`-token same-model turns within 5m; ignores compaction and cumulative fallback |
 | **Last-Turn TTFT** | Rollout `task_complete.time_to_first_token_ms` | **Exact (last turn)** | Measures to first non-reasoning output token; live mid-turn streaming TTFT is omitted |
-| **Decode Speed (`tps`)** | Rollout `item_completed(AgentMessage)` | **Approx (visible text)** | Guarded by `dur_ms >= 200 && tokens >= 16` against buffered flush spikes |
+| **Decode Speed (`token/s`)** | Rollout `item_completed(AgentMessage)` | **Approx (visible text)** | Guarded by `dur_ms >= 200 && tokens >= 16` against buffered flush spikes |
 | **Tools / MCPs / Skills / Subagents** | Rollout streaming events + optional async Hooks | **Exact** (explicit `$skill`) / **Approx** (implicit `SKILL.md` read) | Never treats `thread_spawn_edges.status = 'open'` alone as running |
 | **Session Cost / Credits** | MCP `StatuslineState.thread.usage.cost` only | **Exact (host-reported)** | No built-in pricing table; supports offline USD/CNY display via `usdToCnyRate` |
 | **`! Approval` Badge** | Optional `PermissionRequest` Hook | **Hooks-Only** | Cleared on `PostToolUse`, `Stop`, `Interrupt`, and `SessionEnd` |
@@ -196,7 +199,7 @@ codex-hud configure --fields
 
 # Switch preset or update individual keys (repeatable --set)
 codex-hud configure --preset compact
-codex-hud configure --set lines=identity,usage,activity --set segments=model,git,context,quota,perf,badges
+codex-hud configure --set lines=identity,usage,activity --set segments=model,git,duration,perf,badges,context,quota
 codex-hud configure --set costCurrency=cny --set usdToCnyRate=7.25
 codex-hud configure --set narrowBreakpoint=90 --set maxItemsPerLine=6
 
@@ -211,7 +214,7 @@ codex-hud configure --reset
 | :--- | :--- | :---: | :--- |
 | `preset` | `full` \| `compact` \| `agents` \| `minimal` \| `zen` \| `supplement` | `full` | Base layout preset used to seed `lines` and `segments`. |
 | `lines` | Ordered list of `identity`, `usage`, `activity`, `tools`, `skills`, `mcps`, `agents` | `full` lines | Enabled HUD rows and rendering order; collapses to top 3 priority rows below `narrowBreakpoint`. |
-| `segments` | Ordered list of `model`, `git`, `context`, `quota`, `cost`, `perf`, `badges` | All enabled | Toggleable inline segments inside `identity` and `usage`. |
+| `segments` | Ordered list of `model`, `git`, `duration`, `perf`, `badges`, `context`, `quota`, `cost` | All enabled | Toggleable inline segments inside `identity` and `usage`. |
 | `colorMode` | `auto` \| `truecolor` \| `ansi16` \| `none` | `auto` | Terminal color mode (respects `NO_COLOR` and `TERM=dumb`). |
 | `showTitle` | `boolean` | `true` | Show sanitized session title in inspector and Markdown snapshots. |
 | `osc8Links` | `boolean` | `true` | Emit clickable OSC 8 file links on supported external ANSI terminals (suppressed over SSH / `NO_COLOR`). |
@@ -296,7 +299,7 @@ pnpm install --frozen-lockfile
 pnpm check:fast          # fast lint + format check + 14 architecture/security gates
 pnpm verify              # full lint, format, typecheck, validate, build, dist:check, and test suite
 pnpm preview:svg         # regenerate deterministic assets/preview.svg
-pnpm release verify-tag v0.2.0
+pnpm release verify-tag v0.3.0
 ```
 
 `pnpm verify` runs `oxlint --type-aware --deny-warnings`, `oxfmt --check`, `tsc --noEmit`, `scripts/validate-all.mts` (14 structural and security AST gates), Vite 8 + Rolldown build, `dist:check`, and isolated `node --test` suites with zero warnings.

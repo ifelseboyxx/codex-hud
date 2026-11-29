@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { type Dirent, opendirSync } from 'node:fs';
 import path from 'node:path';
 
+import { isPlainObject, parseIsoTimestampMs } from '../../domain/guards.ts';
 import { ROLLOUT_CACHE_PREFIX } from '../../domain/path-policy.ts';
 import type { RawRateLimits } from '../../domain/session-state.ts';
 import {
@@ -43,6 +44,57 @@ export interface ReadRolloutOptions {
 
 function hashRolloutCacheKey(safePath: string): string {
   return createHash('sha256').update(safePath).digest('hex').slice(0, 24);
+}
+
+const ROLLOUT_FILENAME_TS_RE = /^rollout-(\d{4})-(\d{2})-(\d{2})T(\d{2})-(\d{2})-(\d{2})-/;
+const MAX_PREFIX_HEADER_LINES = 8;
+
+function parseRolloutFilenameLocalMs(fileName: string): number | null {
+  const match = ROLLOUT_FILENAME_TS_RE.exec(fileName);
+  if (!match) return null;
+  const year = Number.parseInt(match[1] ?? '', 10);
+  const month = Number.parseInt(match[2] ?? '', 10);
+  const day = Number.parseInt(match[3] ?? '', 10);
+  const hour = Number.parseInt(match[4] ?? '', 10);
+  const minute = Number.parseInt(match[5] ?? '', 10);
+  const second = Number.parseInt(match[6] ?? '', 10);
+  const local = new Date(year, month - 1, day, hour, minute, second, 0);
+  if (
+    local.getFullYear() !== year ||
+    local.getMonth() !== month - 1 ||
+    local.getDate() !== day ||
+    local.getHours() !== hour ||
+    local.getMinutes() !== minute ||
+    local.getSeconds() !== second
+  ) {
+    return null;
+  }
+  const ms = local.getTime();
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function extractRolloutStartMsFromPrefix(prefixBuf: Buffer, safePath: string): number | null {
+  const lines = prefixBuf.toString('utf8').split(/\r?\n/).slice(0, MAX_PREFIX_HEADER_LINES);
+  let fallbackTopMs: number | null = null;
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (trimmed.length === 0) continue;
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+      if (!isPlainObject(parsed)) continue;
+      const topTs = parseIsoTimestampMs(parsed.timestamp);
+      if (topTs !== null && fallbackTopMs === null) fallbackTopMs = topTs;
+      if (parsed.type === 'session_meta') {
+        const payload = isPlainObject(parsed.payload) ? parsed.payload : parsed;
+        const metaTs = parseIsoTimestampMs(payload.timestamp) ?? topTs;
+        if (metaTs !== null) return metaTs;
+      }
+    } catch {
+      // Truncated trailing line inside prefix chunk.
+    }
+  }
+  if (fallbackTopMs !== null) return fallbackTopMs;
+  return parseRolloutFilenameLocalMs(path.basename(safePath));
 }
 
 function loadCachedAccumulator(cacheFile: string, platform: NodeJS.Platform): RolloutAccumulator | null {
@@ -93,9 +145,24 @@ export function readRolloutTelemetry(
   }
 
   let dirty = false;
+  const isColdStart = acc === null;
   if (acc === null) {
     acc = createEmptyRolloutAccumulator();
     acc.prefixHash = prefixHash;
+    dirty = true;
+  }
+
+  // Extract authoritative session start from the 4 KiB header BEFORE tail or incremental scans so
+  // tail events on >4 MiB rollouts (or migrated caches) never overwrite the true session start.
+  if (acc.sessionStartedAtMs === null) {
+    const prefixStartMs = extractRolloutStartMsFromPrefix(prefixSlice.buffer, safePath);
+    if (prefixStartMs !== null) {
+      acc.sessionStartedAtMs = prefixStartMs;
+      dirty = true;
+    }
+  }
+
+  if (isColdStart) {
     const startOffset = fileSize > MAX_HOT_SCAN_BYTES ? fileSize - MAX_HOT_SCAN_BYTES : 0;
     const slice = readRegularFileRangeSync(safePath, startOffset, fileSize - startOffset, { platform });
     if (slice === null) return null;

@@ -76,6 +76,7 @@ void describe('collectors: rollout incremental parser and git porcelain v2', () 
 
       const snap1 = readRolloutTelemetry(file, { codexHome, hudCacheDir: hudCache });
       assert.ok(snap1 !== null);
+      assert.equal(snap1.acc.sessionStartedAtMs, Date.parse('2026-11-28T10:00:00.000Z'));
       assert.equal(snap1.acc.contextUsedTokens, 400_000);
       assert.equal(snap1.acc.compactionCount, 1);
       assert.equal(snap1.acc.rateLimits?.primary?.usedPercent, 20);
@@ -150,14 +151,18 @@ void describe('collectors: rollout incremental parser and git porcelain v2', () 
     }
   });
 
-  void it('parses git status --porcelain=v2 --branch output accurately', () => {
+  void it('parses git status --porcelain=v2 --branch --show-stash output accurately', () => {
     const parsed = parseGitPorcelainV2(
       [
         '# branch.oid abc1234',
         '# branch.head main',
         '# branch.ab +2 -1',
+        '# stash 3',
         '1 M. N... 100644 100644 100644 a b src/a.ts',
         '1 .M N... 100644 100644 100644 a b src/b.ts',
+        '1 .D N... 100644 100644 100644 a b src/del.ts',
+        '2 R. N... 100644 100644 100644 a b R100 src/new.ts\tsrc/old.ts',
+        'u UU N... 100644 100644 100644 100644 a b c src/conflict.ts',
         '? untracked.txt',
       ].join('\n'),
     );
@@ -165,11 +170,67 @@ void describe('collectors: rollout incremental parser and git porcelain v2', () 
       branch: 'main',
       detached: false,
       dirty: true,
-      staged: 1,
-      unstaged: 1,
+      staged: 2,
+      unstaged: 2,
       untracked: 1,
+      deleted: 1,
+      renamed: 1,
+      conflicted: 1,
+      stash: 3,
       ahead: 2,
       behind: 1,
     });
+  });
+
+  void it('preserves authoritative header start timestamp on >4 MiB rollouts and parses filename local time fallback', () => {
+    const base = mkdtempSync(path.join(os.tmpdir(), 'codex-hud-rollout-start-'));
+    try {
+      const codexHome = path.join(base, 'codex');
+      const hudCache = path.join(base, 'cache');
+      const dayDir = path.join(codexHome, 'sessions', '2026', '11', '28');
+      mkdirSync(dayDir, { recursive: true });
+
+      // >4 MiB rollout: cold tail scan must preserve 10:00Z header start instead of 15:00Z tail event.
+      const bigFile = path.join(dayDir, 'rollout-2026-11-28T18-00-00-big.jsonl');
+      const headerLine = JSON.stringify({
+        timestamp: '2026-11-28T10:00:05.000Z',
+        type: 'session_meta',
+        payload: { id: 'big-1', cwd: '/ws', timestamp: '2026-11-28T10:00:00.000Z' },
+      });
+      const padLine = JSON.stringify({
+        timestamp: '2026-11-28T12:00:00.000Z',
+        type: 'response_item',
+        payload: { type: 'message', text: 'x'.repeat(2000) },
+      });
+      const tailLine = JSON.stringify({
+        timestamp: '2026-11-28T15:00:00.000Z',
+        type: 'turn_context',
+        payload: { model: 'gpt-6.2-sol' },
+      });
+      const padCount = Math.ceil((4.3 * 1024 * 1024) / (padLine.length + 1));
+      writeFileSync(
+        bigFile,
+        `${headerLine}\n${Array.from({ length: padCount }, () => padLine).join('\n')}\n${tailLine}\n`,
+        'utf8',
+      );
+
+      const bigSnap = readRolloutTelemetry(bigFile, { codexHome, hudCacheDir: hudCache });
+      assert.ok(bigSnap !== null);
+      assert.equal(bigSnap.acc.sessionStartedAtMs, Date.parse('2026-11-28T10:00:00.000Z'));
+      assert.equal(bigSnap.acc.model, 'gpt-6.2-sol');
+
+      // Filename local-time fallback when header has no timestamp.
+      const localFile = path.join(dayDir, 'rollout-2026-11-28T10-30-15-local.jsonl');
+      writeFileSync(
+        localFile,
+        `${JSON.stringify({ type: 'turn_context', payload: { model: 'gpt-6.2-sol' } })}\n`,
+        'utf8',
+      );
+      const localSnap = readRolloutTelemetry(localFile, { codexHome, hudCacheDir: hudCache });
+      assert.ok(localSnap !== null);
+      assert.equal(localSnap.acc.sessionStartedAtMs, new Date(2026, 10, 28, 10, 30, 15, 0).getTime());
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
   });
 });

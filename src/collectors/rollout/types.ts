@@ -55,6 +55,7 @@ export interface RolloutAccumulator {
   agents: Record<string, RawAgentEvent>;
   loadedMcpServers: string[];
   loadedSkills: string[];
+  sessionStartedAtMs: number | null;
   updatedAtMs: number | null;
 }
 
@@ -93,6 +94,7 @@ export function createEmptyRolloutAccumulator(): RolloutAccumulator {
     agents: {},
     loadedMcpServers: [],
     loadedSkills: [],
+    sessionStartedAtMs: null,
     updatedAtMs: null,
   };
 }

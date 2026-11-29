@@ -5,10 +5,24 @@
  */
 import { isSemverAtLeast, MIN_MCP_V2_SEMVER } from '../../domain/guards.ts';
 import type { ResolvedQuotaWindow } from '../../domain/quota.ts';
-import { formatCompactTokens, formatDurationMs } from '../../domain/telemetry.ts';
-import type { SnapshotViewModel } from '../../domain/view-model.ts';
-import { type ActivitySummaryCategory, buildActivitySummaryCategories } from '../lines/activity.ts';
-import { formatQuotaResetSuffix } from '../lines/usage.ts';
+import { formatCompactTokens, formatSessionElapsed, formatTpsText, formatTtftMs } from '../../domain/telemetry.ts';
+import type { ResolvedGitInfo, SnapshotViewModel } from '../../domain/view-model.ts';
+import {
+  type ActivitySummaryCategory,
+  type ActivityToolBadge,
+  buildActivitySummaryCategories,
+  shouldShowToolFailCount,
+} from '../lines/activity.ts';
+import {
+  BAD_TTFT_MS,
+  FAST_TPS_THRESHOLD,
+  GOOD_CACHE_PCT,
+  GOOD_TTFT_MS,
+  resolveEffortTierGlyph,
+  SLOW_TPS_THRESHOLD,
+  WARN_TTFT_MS,
+} from '../lines/identity.ts';
+import { describeQuotaWindow, formatContextPctText } from '../lines/usage.ts';
 import {
   createUiTextNode,
   enforceUiTreeCaps,
@@ -29,6 +43,8 @@ export {
   type UiTreeNode,
 } from './mcp-uitree-caps.ts';
 
+const CONTEXT_BAR_WIDTH = 10;
+
 function pctColorForUsed(pct: number): UiTreeColor {
   if (pct >= 80) return 'red';
   if (pct >= 50) return 'yellow';
@@ -41,92 +57,139 @@ function pctColorForRemaining(pct: number): UiTreeColor {
   return 'green';
 }
 
-function buildIdentityChildren(vm: SnapshotViewModel): UiTreeNode[] {
+function effortUiColor(effort: string): UiTreeColor {
+  const low = effort.toLowerCase();
+  if (low === 'max' || low === 'high') return 'yellow';
+  if (low === 'xhigh') return 'white';
+  if (low === 'medium') return 'cyan';
+  return 'status-metadata';
+}
+
+function buildModelNode(vm: SnapshotViewModel): UiTreeNode {
+  const { name, effort, serviceTier, mode } = vm.model;
+  if (name === null) {
+    return createUiTextNode(vm.runState, { color: 'status-metadata' });
+  }
+  const extraTags = [serviceTier, mode].filter((t): t is string => t !== null);
+  const children: UiTreeNode[] = [
+    createUiTextNode('[', { color: 'status-metadata' }),
+    createUiTextNode(name, { color: 'cyan', weight: 'bold' }),
+  ];
+  if (effort !== null) {
+    const glyph = resolveEffortTierGlyph(effort);
+    children.push(createUiTextNode(` ${glyph} ${effort}`, { color: effortUiColor(effort) }));
+  }
+  if (extraTags.length > 0) {
+    children.push(createUiTextNode(` · ${extraTags.join(' · ')}]`, { color: 'status-metadata' }));
+  } else {
+    children.push(createUiTextNode(']', { color: 'status-metadata' }));
+  }
+  return { type: 'row', props: { gap: 0, wrap: 'nowrap' }, children };
+}
+
+function appendGitFlagNodes(git: ResolvedGitInfo, children: UiTreeNode[]): void {
+  if (git.conflicted > 0) children.push(createUiTextNode('=', { color: 'red' }));
+  if (git.staged > 0) children.push(createUiTextNode('+', { color: 'green' }));
+  if (git.unstaged > 0) children.push(createUiTextNode('!', { color: 'yellow' }));
+  if (git.deleted > 0) children.push(createUiTextNode('-', { color: 'red' }));
+  if (git.renamed > 0) children.push(createUiTextNode('>', { color: 'cyan' }));
+  if (git.untracked > 0) children.push(createUiTextNode('?', { color: 'status-metadata' }));
+  if (git.stash > 0) children.push(createUiTextNode('$', { color: 'magenta' }));
+}
+
+function buildLocationNode(vm: SnapshotViewModel): UiTreeNode | null {
+  const children: UiTreeNode[] = [];
+  if (vm.cwdBasename !== null && vm.cwdBasename.length > 0) {
+    children.push(createUiTextNode(vm.cwdBasename, { color: 'blue', weight: 'bold' }));
+  }
+  if (vm.git !== null) {
+    const prefix = vm.git.detached ? `@${vm.git.branch}` : vm.git.branch;
+    const hasDetails = vm.git.flags.length > 0 || vm.git.aheadBehind.length > 0;
+    children.push(createUiTextNode(children.length > 0 ? ' git:(' : 'git:(', { color: 'cyan' }));
+    children.push(createUiTextNode(hasDetails ? `${prefix} ` : prefix, { color: 'green' }));
+    if (hasDetails) {
+      appendGitFlagNodes(vm.git, children);
+      const abLead = vm.git.flags.length > 0 ? ' ' : '';
+      if (vm.git.ahead > 0) {
+        children.push(createUiTextNode(`${abLead}↑${vm.git.ahead}`, { color: 'cyan' }));
+        if (vm.git.behind > 0) children.push(createUiTextNode(`↓${vm.git.behind}`, { color: 'magenta' }));
+      } else if (vm.git.behind > 0) {
+        children.push(createUiTextNode(`${abLead}↓${vm.git.behind}`, { color: 'magenta' }));
+      }
+    } else if (vm.git.dirty) {
+      children.push(createUiTextNode('*', { color: 'yellow' }));
+    }
+    children.push(createUiTextNode(')', { color: 'cyan' }));
+  }
+  if (children.length === 0) return null;
+  return { type: 'row', props: { gap: 0, wrap: 'nowrap' }, children };
+}
+
+function buildPerfNode(vm: SnapshotViewModel): UiTreeNode | null {
+  const { cache, lastTurnTtftMs, decodeTokensPerSec } = vm.performance;
+  const children: UiTreeNode[] = [];
+
+  if (decodeTokensPerSec !== null) {
+    const color: UiTreeColor =
+      decodeTokensPerSec >= FAST_TPS_THRESHOLD ? 'green' : decodeTokensPerSec < SLOW_TPS_THRESHOLD ? 'yellow' : 'cyan';
+    children.push(createUiTextNode(formatTpsText(decodeTokensPerSec), { color }));
+  }
+
+  if (lastTurnTtftMs !== null) {
+    const color: UiTreeColor =
+      lastTurnTtftMs <= GOOD_TTFT_MS
+        ? 'green'
+        : lastTurnTtftMs <= WARN_TTFT_MS
+          ? 'white'
+          : lastTurnTtftMs <= BAD_TTFT_MS
+            ? 'yellow'
+            : 'red';
+    children.push(createUiTextNode(children.length > 0 ? ' · TTFT ' : 'TTFT ', { color: 'status-metadata' }));
+    children.push(createUiTextNode(formatTtftMs(lastTurnTtftMs), { color }));
+  }
+
+  if (cache.hitPercent !== null) {
+    const clamped = Math.max(0, Math.min(100, cache.hitPercent));
+    const pctText = clamped >= 99.95 ? '100%' : `${Math.round(clamped)}%`;
+    const isAnomaly = cache.anomalyDropPp !== null;
+    const color: UiTreeColor = isAnomaly ? 'red' : clamped >= GOOD_CACHE_PCT ? 'green' : 'yellow';
+    const tag = cache.isCumulativeFallback ? '~' : '';
+    const bang = isAnomaly ? '!' : '';
+    children.push(createUiTextNode(children.length > 0 ? ' · Cache ' : 'Cache ', { color: 'status-metadata' }));
+    children.push(createUiTextNode(`${tag}${pctText}${bang}`, { color }));
+  }
+
+  if (children.length === 0) return null;
+  return { type: 'row', props: { gap: 0, wrap: 'nowrap' }, children };
+}
+
+function buildIdentityChildren(vm: SnapshotViewModel, useV2: boolean): UiTreeNode[] {
   const segs = vm.enabledSegments;
   const nodes: UiTreeNode[] = [];
 
   if (segs.has('model')) {
-    if (vm.model.name !== null) {
-      const tags = [vm.model.effort, vm.model.serviceTier, vm.model.mode].filter((t): t is string => t !== null);
-      const label = tags.length > 0 ? `${vm.model.name} (${tags.join(' · ')})` : vm.model.name;
-      nodes.push(createUiTextNode(label, { color: 'cyan', weight: 'bold' }));
-    } else {
-      nodes.push(createUiTextNode(vm.runState, { color: 'status-metadata' }));
+    nodes.push(buildModelNode(vm));
+  }
+
+  if (segs.has('git')) {
+    const loc = buildLocationNode(vm);
+    if (loc !== null) nodes.push(loc);
+  }
+
+  if (segs.has('duration') && vm.elapsedSeconds !== null) {
+    const dur = formatSessionElapsed(vm.elapsedSeconds);
+    if (dur.length > 0) {
+      nodes.push({
+        type: 'row',
+        props: { gap: 0, wrap: 'nowrap' },
+        children: [createUiTextNode('◷ ', { color: 'status-metadata' }), createUiTextNode(dur, { color: 'white' })],
+      });
     }
   }
-
-  if (segs.has('git') && vm.git !== null) {
-    nodes.push(createUiTextNode(`git:${vm.git.summary}`, { color: vm.git.dirty ? 'yellow' : 'green' }));
-  }
-
-  return nodes;
-}
-
-function buildQuotaWindowNode(win: ResolvedQuotaWindow): UiTreeNode {
-  const pct = Math.round(win.remainingPercent);
-  const color = pctColorForRemaining(pct);
-  const suffix = formatQuotaResetSuffix(win);
-  if (suffix.length === 0) {
-    return createUiTextNode(`${win.label} ${pct}%`, { color });
-  }
-  return {
-    type: 'row',
-    props: { gap: 1, wrap: 'nowrap' },
-    children: [
-      createUiTextNode(`${win.label} ${pct}%`, { color }),
-      createUiTextNode(suffix, { color: 'status-metadata' }),
-    ],
-  };
-}
-
-function buildUsageChildren(vm: SnapshotViewModel): UiTreeNode[] {
-  const segs = vm.enabledSegments;
-  const nodes: UiTreeNode[] = [];
-
-  if (segs.has('context') && vm.context.usedPercent !== null) {
-    const pct = Math.round(vm.context.usedPercent);
-    const tokPart =
-      vm.context.usedTokens !== null && vm.context.effectiveWindow !== null
-        ? ` (${formatCompactTokens(vm.context.usedTokens)}/${formatCompactTokens(vm.context.effectiveWindow)})`
-        : '';
-    nodes.push(createUiTextNode(`ctx ${pct}%${tokPart}`, { color: pctColorForUsed(pct) }));
-  }
-
-  if (segs.has('quota') && vm.quota !== null) {
-    for (const win of vm.quota.windows) {
-      nodes.push(buildQuotaWindowNode(win));
-    }
-  }
-
-  if (segs.has('cost') && vm.cost !== null) {
-    nodes.push(createUiTextNode(`cost ${vm.cost.formatted}`, { color: 'magenta' }));
-  }
-  return nodes;
-}
-
-function buildEnhancedUsageChildren(vm: SnapshotViewModel, useV2: boolean): UiTreeNode[] {
-  const segs = vm.enabledSegments;
-  const nodes: UiTreeNode[] = [];
 
   if (segs.has('perf')) {
-    const perfBits: string[] = [];
-    if (vm.performance.cache.hitPercent !== null) {
-      const tag = vm.performance.cache.isCumulativeFallback ? '~' : '';
-      perfBits.push(`cache:${tag}${Math.round(vm.performance.cache.hitPercent)}%`);
-    }
-    if (vm.performance.lastTurnTtftMs !== null) {
-      perfBits.push(`ttft:${formatDurationMs(vm.performance.lastTurnTtftMs)}`);
-    }
-    if (vm.performance.decodeTokensPerSec !== null) {
-      perfBits.push(`tps:${vm.performance.decodeTokensPerSec.toFixed(1)}`);
-    }
-    if (perfBits.length > 0) {
-      nodes.push(
-        createUiTextNode(perfBits.join(' · '), {
-          color: vm.performance.cache.anomalyDropPp !== null ? 'red' : 'status-metadata',
-        }),
-      );
-    }
+    const perfNode = buildPerfNode(vm);
+    if (perfNode !== null) nodes.push(perfNode);
   }
 
   if (segs.has('badges')) {
@@ -144,24 +207,162 @@ function buildEnhancedUsageChildren(vm: SnapshotViewModel, useV2: boolean): UiTr
   return nodes;
 }
 
-function activityHeaderColor(cat: ActivitySummaryCategory): UiTreeColor {
-  if (cat.hasFailure) return 'yellow';
-  if (cat.kind === 'skills' && cat.hasActive) return 'green';
-  if (cat.kind === 'mcps' && cat.hasActive) return 'cyan';
-  if (cat.kind === 'agents' && cat.hasRunning) return 'magenta';
-  return 'status-metadata';
+function buildContextNode(vm: SnapshotViewModel): UiTreeNode | null {
+  const { usedTokens, effectiveWindow, usedPercent } = vm.context;
+  if (usedPercent === null) return null;
+  const clamped = Math.max(0, Math.min(100, usedPercent));
+  let filled = Math.round((clamped / 100) * CONTEXT_BAR_WIDTH);
+  if (clamped > 0 && filled === 0) filled = 1;
+  const empty = Math.max(0, CONTEXT_BAR_WIDTH - filled);
+  const color = pctColorForUsed(clamped);
+  const pctText = formatContextPctText(clamped);
+
+  const children: UiTreeNode[] = [createUiTextNode('Context ', { color: 'status-metadata' })];
+  if (filled > 0) children.push(createUiTextNode('█'.repeat(filled), { color }));
+  if (empty > 0) children.push(createUiTextNode('░'.repeat(empty), { color: 'status-metadata' }));
+  children.push(createUiTextNode(` ${pctText}`, { color, weight: 'bold' }));
+  if (usedTokens !== null && effectiveWindow !== null) {
+    children.push(
+      createUiTextNode(` (${formatCompactTokens(usedTokens)}/${formatCompactTokens(effectiveWindow)})`, {
+        color: 'status-metadata',
+      }),
+    );
+  }
+  return { type: 'row', props: { gap: 0, wrap: 'nowrap' }, children };
 }
 
-function buildActivityChildren(vm: SnapshotViewModel): UiTreeNode[] {
-  return buildActivitySummaryCategories(vm).map((cat) => {
-    const headerNode = createUiTextNode(cat.header, { color: activityHeaderColor(cat) });
-    if (cat.detailList === null) return headerNode;
-    return {
+function appendQuotaWindowNodes(win: ResolvedQuotaWindow, trailingSep: string, children: UiTreeNode[]): void {
+  const d = describeQuotaWindow(win);
+  const valColor = pctColorForRemaining(d.remainingPct);
+  children.push(`${d.label}: `);
+  children.push(createUiTextNode(d.pctText, { color: valColor }));
+  if (d.resetText === null) {
+    const tail = `${d.showLeft ? ' left' : ''}${trailingSep}`;
+    if (tail.length > 0) children.push(createUiTextNode(tail, { color: 'status-metadata' }));
+    return;
+  }
+  const leftPrefix = d.showLeft ? ' left ' : ' ';
+  if (d.etaText !== null) {
+    children.push(createUiTextNode(`${leftPrefix}(${d.resetText} · `, { color: 'status-metadata' }));
+    children.push(createUiTextNode(d.etaText, { color: d.etaUrgent ? 'red' : 'yellow' }));
+    children.push(createUiTextNode(`)${trailingSep}`, { color: 'status-metadata' }));
+  } else {
+    children.push(createUiTextNode(`${leftPrefix}(${d.resetText})${trailingSep}`, { color: 'status-metadata' }));
+  }
+}
+
+function buildQuotaGroupNode(windows: readonly ResolvedQuotaWindow[]): UiTreeNode | null {
+  if (windows.length === 0) return null;
+  const children: UiTreeNode[] = [];
+  for (let i = 0; i < windows.length; i += 1) {
+    const win = windows[i];
+    if (!win) continue;
+    const trailingSep = i < windows.length - 1 ? ' | ' : '';
+    appendQuotaWindowNodes(win, trailingSep, children);
+  }
+  return { type: 'row', props: { gap: 0, wrap: 'nowrap' }, children };
+}
+
+function buildUsageChildren(vm: SnapshotViewModel): UiTreeNode[] {
+  const segs = vm.enabledSegments;
+  const nodes: UiTreeNode[] = [];
+
+  if (segs.has('context')) {
+    const ctxNode = buildContextNode(vm);
+    if (ctxNode !== null) nodes.push(ctxNode);
+  }
+
+  if (segs.has('quota') && vm.quota !== null) {
+    const qNode = buildQuotaGroupNode(vm.quota.windows);
+    if (qNode !== null) nodes.push(qNode);
+  }
+
+  if (segs.has('cost') && vm.cost !== null) {
+    nodes.push({
       type: 'row',
-      props: { gap: 1, wrap: 'wrap' },
-      children: [headerNode, createUiTextNode(cat.detailList, { color: 'status-metadata' })],
-    };
-  });
+      props: { gap: 0, wrap: 'nowrap' },
+      children: [
+        createUiTextNode('cost ', { color: 'status-metadata' }),
+        createUiTextNode(vm.cost.formatted, { color: 'magenta' }),
+      ],
+    });
+  }
+  return nodes;
+}
+
+function buildToolBadgeNode(item: ActivityToolBadge, trailingSep: string): UiTreeNode {
+  const icon = item.status === 'running' ? '◐' : item.status === 'failed' ? '✗' : '✓';
+  const iconColor: UiTreeColor = item.status === 'running' ? 'yellow' : item.status === 'failed' ? 'red' : 'green';
+  const nameNode: UiTreeNode =
+    item.status === 'completed'
+      ? item.name
+      : createUiTextNode(item.name, { color: item.status === 'running' ? 'cyan' : 'red' });
+  const showFail = shouldShowToolFailCount(item);
+  const children: UiTreeNode[] = [
+    createUiTextNode(`${icon} `, { color: iconColor }),
+    nameNode,
+    createUiTextNode(showFail ? ` ×${item.count}` : ` ×${item.count}${trailingSep}`, { color: 'status-metadata' }),
+  ];
+  if (showFail) {
+    children.push(createUiTextNode(` (!${item.failedCount})`, { color: 'red' }));
+    if (trailingSep.length > 0) children.push(createUiTextNode(trailingSep, { color: 'status-metadata' }));
+  }
+  return { type: 'row', props: { gap: 0, wrap: 'nowrap' }, children };
+}
+
+function buildToolsCategoryNode(cat: ActivitySummaryCategory): UiTreeNode | null {
+  if (cat.toolBadges.length === 0) return null;
+  const children: UiTreeNode[] = [];
+  for (let i = 0; i < cat.toolBadges.length; i += 1) {
+    const badge = cat.toolBadges[i];
+    if (!badge) continue;
+    const isLast = i === cat.toolBadges.length - 1;
+    const trailingSep = !isLast ? ' | ' : cat.overflowCount > 0 ? ` | (+${cat.overflowCount})` : '';
+    children.push(buildToolBadgeNode(badge, trailingSep));
+  }
+  return { type: 'row', props: { gap: 0, wrap: 'wrap' }, children };
+}
+
+function buildNamedCategoryNode(cat: ActivitySummaryCategory): UiTreeNode {
+  const leadColor: UiTreeColor = cat.hasFailure
+    ? 'red'
+    : cat.hasRunning
+      ? 'yellow'
+      : cat.kind === 'agents'
+        ? 'magenta'
+        : cat.hasActive
+          ? 'green'
+          : 'status-metadata';
+  if (cat.detailList === null) {
+    return createUiTextNode(cat.header, { color: leadColor });
+  }
+  const detailColor: UiTreeColor = cat.kind === 'agents' ? 'magenta' : 'cyan';
+  return {
+    type: 'row',
+    props: { gap: 0, wrap: 'wrap' },
+    children: [
+      createUiTextNode(`${cat.header}: `, { color: leadColor }),
+      createUiTextNode(cat.detailList, { color: detailColor }),
+    ],
+  };
+}
+
+function buildActivityRows(vm: SnapshotViewModel): UiTreeNode[][] {
+  const cats = buildActivitySummaryCategories(vm);
+  const toolsRow: UiTreeNode[] = [];
+  const otherRow: UiTreeNode[] = [];
+  for (const cat of cats) {
+    if (cat.kind === 'tools') {
+      const node = buildToolsCategoryNode(cat);
+      if (node !== null) toolsRow.push(node);
+    } else {
+      otherRow.push(buildNamedCategoryNode(cat));
+    }
+  }
+  const rows: UiTreeNode[][] = [];
+  if (toolsRow.length > 0) rows.push(toolsRow);
+  if (otherRow.length > 0) rows.push(otherRow);
+  return rows;
 }
 
 function formatDetailGroup(
@@ -172,7 +373,7 @@ function formatDetailGroup(
   color: UiTreeColor = 'status-metadata',
 ): UiTreeNode[] {
   if (entries.length === 0) return [];
-  const more = totalCount > cap ? ` +${totalCount - cap}` : '';
+  const more = totalCount > cap ? ` (+${totalCount - cap})` : '';
   return [createUiTextNode(`${label}: ${entries.join(', ')}${more}`, { color })];
 }
 
@@ -180,28 +381,30 @@ function buildDetailLineChildren(vm: SnapshotViewModel, lineId: 'tools' | 'skill
   const cap = Math.max(1, vm.config.maxItemsPerLine);
   if (lineId === 'tools') {
     const shown = vm.activity.tools.slice(0, cap).map((t) => {
-      const prefix = t.status === 'running' ? '*' : t.status === 'failed' ? '!' : '';
-      return `${prefix}${t.name}${t.count > 1 ? ` x${t.count}` : ''}`;
+      const icon = t.status === 'running' ? '◐ ' : t.status === 'failed' ? '✗ ' : '✓ ';
+      return `${icon}${t.name}${t.count > 1 ? ` ×${t.count}` : ''}`;
     });
-    return formatDetailGroup('tools', shown, vm.activity.tools.length, cap);
+    return formatDetailGroup('Tools', shown, vm.activity.tools.length, cap);
   }
   if (lineId === 'skills') {
     const shown = vm.activity.skills
       .slice(0, cap)
-      .map((s) => `${s.name}${s.invokedCount > 1 ? ` x${s.invokedCount}` : ''}`);
-    return formatDetailGroup('skills', shown, vm.activity.skills.length, cap);
+      .map((s) => `${s.name}${s.invokedCount > 1 ? ` ×${s.invokedCount}` : ''}`);
+    return formatDetailGroup('Skills', shown, vm.activity.skills.length, cap);
   }
   if (lineId === 'mcps') {
     const shown = vm.activity.mcps
       .slice(0, cap)
       .map(
         (m) =>
-          `${m.status === 'running' ? '*' : m.failCount > 0 ? '!' : ''}${m.server}${m.callCount > 1 ? ` x${m.callCount}` : ''}`,
+          `${m.status === 'running' ? '◐ ' : m.failCount > 0 ? '✗ ' : m.callCount > 0 ? '✓ ' : ''}${m.server}${m.callCount > 1 ? ` ×${m.callCount}` : ''}`,
       );
-    return formatDetailGroup('mcps', shown, vm.activity.mcps.length, cap);
+    return formatDetailGroup('MCPs', shown, vm.activity.mcps.length, cap);
   }
-  const shown = vm.activity.agents.slice(0, cap).map((a) => `${a.status === 'running' ? '*' : ''}${a.name}`);
-  return formatDetailGroup('agents', shown, vm.activity.agents.length, cap, 'magenta');
+  const shown = vm.activity.agents
+    .slice(0, cap)
+    .map((a) => `${a.status === 'running' ? '◐ ' : a.status === 'failed' ? '✗ ' : '✓ '}${a.name}`);
+  return formatDetailGroup('Agents', shown, vm.activity.agents.length, cap, 'magenta');
 }
 
 function interleaveSeparators(nodes: readonly UiTreeNode[]): UiTreeNode[] {
@@ -214,29 +417,29 @@ function interleaveSeparators(nodes: readonly UiTreeNode[]): UiTreeNode[] {
   return out;
 }
 
-export function renderMcpUiTree(vm: SnapshotViewModel): UiTreeNode | null {
-  const useV2 = isSemverAtLeast(vm.cliVersion, MIN_MCP_V2_SEMVER[0], MIN_MCP_V2_SEMVER[1], MIN_MCP_V2_SEMVER[2]);
+function collectLayoutRows(vm: SnapshotViewModel, useV2: boolean): UiTreeNode[][] {
   const hasActivitySummary = vm.enabledLines.includes('activity');
   const rows: UiTreeNode[][] = [];
-
   for (const lineId of vm.enabledLines) {
     if (lineId === 'identity') {
-      const items = buildIdentityChildren(vm);
+      const items = buildIdentityChildren(vm, useV2);
       if (items.length > 0) rows.push(items);
     } else if (lineId === 'usage') {
       const items = buildUsageChildren(vm);
       if (items.length > 0) rows.push(items);
-      const enhanced = buildEnhancedUsageChildren(vm, useV2);
-      if (enhanced.length > 0) rows.push(enhanced);
     } else if (lineId === 'activity') {
-      const items = buildActivityChildren(vm);
-      if (items.length > 0) rows.push(items);
+      rows.push(...buildActivityRows(vm));
     } else if (!hasActivitySummary) {
       const items = buildDetailLineChildren(vm, lineId);
       if (items.length > 0) rows.push(items);
     }
   }
+  return rows;
+}
 
+export function renderMcpUiTree(vm: SnapshotViewModel): UiTreeNode | null {
+  const useV2 = isSemverAtLeast(vm.cliVersion, MIN_MCP_V2_SEMVER[0], MIN_MCP_V2_SEMVER[1], MIN_MCP_V2_SEMVER[2]);
+  const rows = collectLayoutRows(vm, useV2);
   if (rows.length === 0) return null;
 
   if (useV2 && rows.length > 1) {
@@ -252,11 +455,10 @@ export function renderMcpUiTree(vm: SnapshotViewModel): UiTreeNode | null {
     return enforceUiTreeCaps(col);
   }
 
-  const flat = rows.flat();
   const root: UiRowNode = {
     type: 'row',
     props: { gap: 1, wrap: 'wrap' },
-    children: interleaveSeparators(flat),
+    children: interleaveSeparators(rows.flat()),
   };
   return enforceUiTreeCaps(root);
 }
@@ -276,27 +478,8 @@ function extractUiNodeText(node: UiTreeNode | null): string {
 }
 
 export function renderPlainStatuslineSummary(vm: SnapshotViewModel): string {
-  const hasActivitySummary = vm.enabledLines.includes('activity');
-  const lines: string[] = [];
-
-  for (const lineId of vm.enabledLines) {
-    if (lineId === 'identity') {
-      const items = buildIdentityChildren(vm).map((n) => extractUiNodeText(n));
-      if (items.length > 0) lines.push(items.join(' │ '));
-    } else if (lineId === 'usage') {
-      const usageItems = buildUsageChildren(vm).map((n) => extractUiNodeText(n));
-      if (usageItems.length > 0) lines.push(usageItems.join(' │ '));
-      const enhancedItems = buildEnhancedUsageChildren(vm, false).map((n) => extractUiNodeText(n));
-      if (enhancedItems.length > 0) lines.push(enhancedItems.join(' │ '));
-    } else if (lineId === 'activity') {
-      for (const cat of buildActivitySummaryCategories(vm)) {
-        lines.push(cat.detailList !== null ? `${cat.header} ${cat.detailList}` : cat.header);
-      }
-    } else if (!hasActivitySummary) {
-      const items = buildDetailLineChildren(vm, lineId).map((n) => extractUiNodeText(n));
-      if (items.length > 0) lines.push(items.join(' │ '));
-    }
-  }
-
-  return lines.join('\n');
+  return collectLayoutRows(vm, false)
+    .map((items) => items.map((n) => extractUiNodeText(n)).join(' │ '))
+    .filter((line) => line.length > 0)
+    .join('\n');
 }

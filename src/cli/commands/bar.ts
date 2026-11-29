@@ -93,7 +93,7 @@ export function runBarCommand(surface: 'bar' | 'tmux', argv: readonly string[], 
     targetCwd: getStringArg(parsed, 'cwd'),
     requiredCollectors: eff.requiredCollectors,
   });
-  const vm = buildSnapshotViewModel(state, eff, ctx.nowMs(), { utcOffsetMinutes: ctx.utcOffsetMinutes });
+  const vm = buildSnapshotViewModel(state, eff, ctx.nowMs());
 
   if (getBoolArg(parsed, 'json')) {
     ctx.stdout.write(
@@ -101,6 +101,7 @@ export function runBarCommand(surface: 'bar' | 'tmux', argv: readonly string[], 
         source: vm.source,
         threadId: vm.threadId,
         runState: vm.runState,
+        elapsedSeconds: vm.elapsedSeconds,
         model: vm.model,
         git: vm.git,
         context: vm.context,

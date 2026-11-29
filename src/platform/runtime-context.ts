@@ -19,7 +19,6 @@ export interface RuntimeContext {
   readonly cwd: string;
   readonly pid: number;
   readonly nowMs: () => number;
-  readonly utcOffsetMinutes: (atMs: number) => number;
   readonly stdin: NodeJS.ReadableStream;
   readonly stdout: WritableTerminalStream;
   readonly stderr: WritableTerminalStream;
@@ -46,12 +45,6 @@ export function createRuntimeContext(overrides: Partial<RuntimeContext> = {}): R
     cwd: overrides.cwd ?? process.cwd(),
     pid: overrides.pid ?? process.pid,
     nowMs: overrides.nowMs ?? Date.now,
-    utcOffsetMinutes:
-      overrides.utcOffsetMinutes ??
-      ((atMs: number): number => {
-        const offset = -new Date(atMs).getTimezoneOffset();
-        return offset === 0 ? 0 : offset;
-      }),
     stdin: overrides.stdin ?? process.stdin,
     stdout: overrides.stdout ?? process.stdout,
     stderr: overrides.stderr ?? process.stderr,

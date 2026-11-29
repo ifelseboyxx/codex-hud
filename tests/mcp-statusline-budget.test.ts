@@ -65,7 +65,6 @@ void describe('PARITY-01 & T-09: MCP statusline protocol, <20ms hot read, <200ms
     const ctx = createRuntimeContext({
       stdin,
       nowMs: () => Date.parse('2026-11-28T12:00:00.000Z'),
-      utcOffsetMinutes: () => 480,
       stdout: {
         write(chunk: string): boolean {
           outChunks.push(chunk);
@@ -115,7 +114,7 @@ void describe('PARITY-01 & T-09: MCP statusline protocol, <20ms hot read, <200ms
         };
       };
       stateMeta.account.rate_limits[0]!.primary_limit.resets_at = fixedResetAtSec;
-      stateMeta.account.rate_limits[0]!.secondary_limit.resets_at = fixedResetAtSec + 300_300;
+      stateMeta.account.rate_limits[0]!.secondary_limit.resets_at = fixedResetAtSec + 359_100;
       const start = performance.now();
       for (let i = 0; i < 25; i += 1) {
         const resp = send({
@@ -129,8 +128,10 @@ void describe('PARITY-01 & T-09: MCP statusline protocol, <20ms hot read, <200ms
         assert.equal(contents[0]?.mimeType, 'application/json');
         const rawTreeJson = contents[0]?.text ?? 'null';
         assertValidCodexUiTreeJson(rawTreeJson, { allowV2: false });
-        assert.ok(rawTreeJson.includes('(resets 23:15)'), `expected UTC+8 reset label in ${rawTreeJson}`);
-        assert.ok(rawTreeJson.includes('(resets 12-02 10:40)'), `expected UTC+8 weekly reset label in ${rawTreeJson}`);
+        assert.ok(rawTreeJson.includes('3h15m'), `expected 5h countdown in ${rawTreeJson}`);
+        assert.ok(rawTreeJson.includes('4d7h'), `expected 7d countdown in ${rawTreeJson}`);
+        assert.ok(rawTreeJson.includes('◷ '), `expected cold-start duration fallback in ${rawTreeJson}`);
+        assert.ok(rawTreeJson.includes('Context '), `expected Context bar in ${rawTreeJson}`);
         const tree = JSON.parse(rawTreeJson) as UiTreeNode | null;
         assert.ok(tree !== null);
         const stats = measureUiTree(tree);
@@ -279,6 +280,10 @@ void describe('PARITY-01 & T-09: MCP statusline protocol, <20ms hot read, <200ms
             staged: 0,
             unstaged: 0,
             untracked: 0,
+            deleted: 0,
+            renamed: 0,
+            conflicted: 0,
+            stash: 0,
             ahead: 0,
             behind: 0,
           },
@@ -323,7 +328,7 @@ void describe('PARITY-01 & T-09: MCP statusline protocol, <20ms hot read, <200ms
         params: { uri: STATUSLINE_RESOURCE_URI, _meta: sampleStatuslineMeta('0.172.0') },
       });
       const afterText = (afterResp.result as { contents: Array<{ text: string }> }).contents[0]?.text ?? '';
-      assert.ok(afterText.includes('git:main'));
+      assert.ok(afterText.includes('git:(') && afterText.includes('main'));
       assert.equal(afterText.includes('secret_other_tool'), false);
 
       // Missing _meta must clear the footer (return null) rather than serving stale previous thread.
@@ -355,7 +360,6 @@ void describe('PARITY-01 & T-09: MCP statusline protocol, <20ms hot read, <200ms
         },
       } as unknown as NodeJS.WriteStream,
       nowMs: () => nowMs,
-      utcOffsetMinutes: () => 480,
     });
 
     const longSkills = Array.from({ length: 13 }, (_, idx) => ({
@@ -418,9 +422,9 @@ void describe('PARITY-01 & T-09: MCP statusline protocol, <20ms hot read, <200ms
       const callText = (callResp.result as { content: Array<{ text: string }> }).content[0]?.text ?? '';
 
       assert.ok(callText.includes('gpt-5.3-codex'), `missing model in tools/call:\n${callText}`);
-      assert.ok(callText.includes('skills:13/14 ('), `missing skills:13/14 in tools/call:\n${callText}`);
+      assert.ok(callText.includes('✓ Skills (13/14): '), `missing ✓ Skills (13/14): in tools/call:\n${callText}`);
       assert.ok(callText.includes(longSkills[11]!.name), `12th long skill was clipped in tools/call:\n${callText}`);
-      assert.ok(callText.includes(', +1)'), `missing +1 overflow marker in tools/call:\n${callText}`);
+      assert.ok(callText.includes(', (+1)'), `missing (+1) overflow marker in tools/call:\n${callText}`);
       assert.equal(callText.includes('…'), false, `unexpected width ellipsis clipping in tools/call:\n${callText}`);
       assert.equal(callText.includes('idle-unused-skill'), false, `leaked idle skill in tools/call:\n${callText}`);
       assert.equal(callText.includes('idle-mounted-mcp'), false, `leaked idle MCP in tools/call:\n${callText}`);

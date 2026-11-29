@@ -1,9 +1,16 @@
-import { formatCompactTokens, formatDurationMs } from '../../domain/telemetry.ts';
+import {
+  formatCompactTokens,
+  formatDurationMs,
+  formatSessionElapsed,
+  formatTpsText,
+  formatTtftMs,
+} from '../../domain/telemetry.ts';
 import { sanitizeTerminalText } from '../../domain/text.ts';
 import type { SnapshotViewModel } from '../../domain/view-model.ts';
 import { resolveMarkdownFileTargetLink } from '../file-link.ts';
 import { formatInvokedTotal } from '../lines/activity.ts';
-import { formatQuotaResetSuffix } from '../lines/usage.ts';
+import { formatLocationPlain, formatModelPlain } from '../lines/identity.ts';
+import { formatContextPctText, formatQuotaWindowPlain } from '../lines/usage.ts';
 
 export interface MarkdownSnapshotOptions {
   readonly existsRegularFile?: (absPath: string) => boolean;
@@ -94,13 +101,18 @@ export function renderMarkdownSnapshot(
   if (vm.title !== null) pushBoth(`- **Title**: ${escapeMdText(vm.title)}`);
   if (vm.cwd !== null) pushBoth(`- **Workspace**: ${formatMdCodeSpan(vm.cwd)}`);
   if (hasIdentity && segs.has('model') && vm.model.name !== null) {
-    const tags = [vm.model.effort, vm.model.serviceTier, vm.model.mode]
-      .filter((t): t is string => t !== null)
-      .map(escapeMdText);
-    pushBoth(`- **Model**: ${formatMdCodeSpan(vm.model.name)}${tags.length > 0 ? ` (${tags.join(', ')})` : ''}`);
+    pushBoth(`- **Model**: ${formatMdCodeSpan(formatModelPlain(vm.model, vm.runState))}`);
   }
-  if (hasIdentity && segs.has('git') && vm.git !== null) {
-    pushBoth(`- **Git**: ${formatMdCodeSpan(vm.git.summary)}`);
+  if (hasIdentity && segs.has('git')) {
+    const loc = formatLocationPlain(vm.cwdBasename, vm.git);
+    if (loc.length > 0) pushBoth(`- **Git**: ${formatMdCodeSpan(loc)}`);
+  }
+  if (hasIdentity && segs.has('duration') && vm.elapsedSeconds !== null) {
+    const dur = formatSessionElapsed(vm.elapsedSeconds);
+    if (dur.length > 0) {
+      displayLines.push(`- **Duration**: ◷ ${escapeMdText(dur)}`);
+      digestLines.push(`- **Started**: ${vm.sessionStartedAtMs ?? 0}`);
+    }
   }
   pushBoth('');
 
@@ -108,20 +120,40 @@ export function renderMarkdownSnapshot(
   pushBoth('');
   pushBoth('| Metric | Value |');
   pushBoth('| :--- | :--- |');
+  if (hasIdentity && segs.has('perf')) {
+    if (vm.performance.decodeTokensPerSec !== null) {
+      pushBoth(`| Decode Speed | ${formatTpsText(vm.performance.decodeTokensPerSec)} |`);
+    }
+    if (vm.performance.lastTurnTtftMs !== null) {
+      pushBoth(`| Last-Turn TTFT | ${formatTtftMs(vm.performance.lastTurnTtftMs)} |`);
+    }
+    if (vm.performance.cache.hitPercent !== null) {
+      const tag = vm.performance.cache.isCumulativeFallback ? '~' : '';
+      const bang = vm.performance.cache.anomalyDropPp !== null ? '!' : '';
+      pushBoth(`| Cache Hit | ${tag}${Math.round(vm.performance.cache.hitPercent)}%${bang} |`);
+    }
+  }
+  if (hasIdentity && segs.has('badges') && vm.badges.length > 0) {
+    const badgeStr = vm.badges.map((b) => `[${escapeMdText(b.label)}]`).join(' ');
+    pushBoth(`| Alerts | ${badgeStr} |`);
+  }
   if (hasUsage && segs.has('context') && vm.context.usedPercent !== null) {
+    const clamped = Math.max(0, Math.min(100, vm.context.usedPercent));
+    let filled = Math.round((clamped / 100) * 10);
+    if (clamped > 0 && filled === 0) filled = 1;
+    const bar = `${'█'.repeat(filled)}${'░'.repeat(Math.max(0, 10 - filled))}`;
     const tok =
       vm.context.usedTokens !== null && vm.context.effectiveWindow !== null
         ? ` (${formatCompactTokens(vm.context.usedTokens)}/${formatCompactTokens(vm.context.effectiveWindow)})`
         : '';
-    pushBoth(`| Context | ${Math.round(vm.context.usedPercent)}%${tok} |`);
+    pushBoth(`| Context | ${bar} ${formatContextPctText(clamped)}${tok} |`);
   }
   if (hasUsage && segs.has('quota') && vm.quota !== null) {
     for (const win of vm.quota.windows) {
       const safeLabel = escapeMdText(win.label);
+      const rendered = formatQuotaWindowPlain(win);
+      displayLines.push(`| Quota (${safeLabel}) | ${escapeMdText(rendered)} |`);
       const pct = Math.round(win.remainingPercent);
-      const suffix = formatQuotaResetSuffix(win);
-      const rendered = suffix.length > 0 ? `${safeLabel} ${pct}% ${suffix}` : `${safeLabel} ${pct}%`;
-      displayLines.push(`| Quota (${safeLabel}) | ${rendered} |`);
       const resetPart = win.resetsAtSec !== null ? `reset=${win.resetsAtSec}` : 'reset=none';
       const expPart = win.windowExpired ? 'expired' : 'active';
       digestLines.push(
@@ -132,28 +164,7 @@ export function renderMarkdownSnapshot(
   if (hasUsage && segs.has('cost') && vm.cost !== null) {
     pushBoth(`| Cost | ${escapeMdText(vm.cost.formatted)} |`);
   }
-  if (hasUsage && segs.has('perf')) {
-    if (vm.performance.cache.hitPercent !== null) {
-      const tag = vm.performance.cache.isCumulativeFallback ? '~' : '';
-      pushBoth(`| Cache Hit | ${tag}${Math.round(vm.performance.cache.hitPercent)}% |`);
-    }
-    if (vm.performance.lastTurnTtftMs !== null) {
-      pushBoth(`| Last-Turn TTFT | ${formatDurationMs(vm.performance.lastTurnTtftMs)} |`);
-    }
-    if (vm.performance.decodeTokensPerSec !== null) {
-      pushBoth(`| Decode Speed | ${vm.performance.decodeTokensPerSec.toFixed(1)} tok/s |`);
-    }
-  }
   pushBoth('');
-
-  if (hasUsage && segs.has('badges') && vm.badges.length > 0) {
-    pushBoth('## Alerts');
-    pushBoth('');
-    for (const badge of vm.badges) {
-      pushBoth(`- [${escapeMdText(badge.severity)}] ${escapeMdText(badge.label)}`);
-    }
-    pushBoth('');
-  }
 
   if (hasActivity || vm.enabledLines.includes('tools')) {
     pushBoth(`## Tools (${vm.activity.tools.length})`);

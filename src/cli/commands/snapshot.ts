@@ -186,7 +186,7 @@ export async function runSnapshotCommand(
       explicitThreadId: threadArg,
       targetCwd: cwdArg,
     });
-    const vm = buildSnapshotViewModel(state, eff, ctx.nowMs(), { utcOffsetMinutes: ctx.utcOffsetMinutes });
+    const vm = buildSnapshotViewModel(state, eff, ctx.nowMs());
     const existsRegularFile = createWorkspaceRegularFileChecker(vm.cwd ?? undefined, ctx.platform);
     const renderedMd = renderMarkdownSnapshot(vm, { existsRegularFile });
     const persistedPath = writeFlag

@@ -35,11 +35,11 @@ function assertInOrder(output: string, needles: readonly string[], label: string
   }
 }
 
-void describe('PARITY-01: all 5 surfaces render identical numeric metrics and Codex-aligned order from one SnapshotViewModel', () => {
+void describe('PARITY-01: all 5 surfaces render identical numeric metrics and agy-hud-aligned layout from one SnapshotViewModel', () => {
   void it('keeps S1 (MCP UiTree v1 & v2), S2 (ANSI), S3 (tmux), S4 (Inspector), and S5 (Markdown) numerically and order aligned', () => {
     const state = createPreviewSessionState();
     const eff = resolveEffectiveConfig(createDefaultHudConfig('full'), {
-      termWidth: 112,
+      termWidth: 140,
       detectedColorMode: 'ansi16',
     });
     const vm = buildSnapshotViewModel(state, eff, PREVIEW_FIXTURE_NOW_MS);
@@ -53,25 +53,21 @@ void describe('PARITY-01: all 5 surfaces render identical numeric metrics and Co
     const s4Text = stripAnsi(renderInspectorFrame(vm));
     const s5 = renderMarkdownSnapshot(vm);
 
-    // Mounted MCP entries must not produce duplicate middle-dot separators ("· ·").
     assert.equal(s2Text.includes('· ·'), false, `duplicate middle-dot in ANSI bar:\n${s2Text}`);
 
     const requiredNeedles = [
-      'gpt-5.3-codex',
-      'main +2 ~3 ?1 ^1',
-      '34%',
-      '162k/475k',
-      '5h 76% (resets 15:15)',
-      '7d 52% (resets 12-02 02:40)',
-      '$0.42',
-      '98%',
+      '[gpt-5.3-codex ◕ high · Fast]',
+      'codex-hud git:(main +!?$ ↑1)',
+      '◷ 15m',
+      '52.4 token/s',
       '2.5s',
-      '52.4',
+      '98%',
       'cmp:1',
+      '███░░░░░░░ 34% (162k/475k)',
+      '5h: 76% left (3h15m)',
+      '7d: 42% left (4d7h · ~0% 1d23h)',
+      '$0.42',
     ];
-
-    // Old relative countdowns and pace forecasts must not appear anywhere.
-    const forbiddenClutter = ['3h15m', '3d14h', '~31%', '~1%', '~0%'];
 
     for (const [surfaceName, output] of [
       ['S1 mcp-uitree v1', s1V1Text],
@@ -81,55 +77,58 @@ void describe('PARITY-01: all 5 surfaces render identical numeric metrics and Co
       ['S4 inspector', s4Text],
       ['S5 markdown', s5.markdown],
     ] as const) {
+      // Markdown escapes ~, [, ], (, ), ! so normalize escapes before parity checks.
+      const normalized = surfaceName === 'S5 markdown' ? output.replaceAll('\\', '') : output;
       for (const needle of requiredNeedles) {
-        assert.ok(output.includes(needle), `${surfaceName} missing '${needle}' in:\n${output}`);
-      }
-      for (const clutter of forbiddenClutter) {
-        assert.equal(output.includes(clutter), false, `${surfaceName} still contains '${clutter}' in:\n${output}`);
+        assert.ok(normalized.includes(needle), `${surfaceName} missing '${needle}' in:\n${output}`);
       }
       assertInOrder(
-        output,
+        normalized,
         [
-          'gpt-5.3-codex',
-          'main +2 ~3 ?1 ^1',
-          '34%',
-          '5h 76% (resets 15:15)',
-          '7d 52% (resets 12-02 02:40)',
-          '$0.42',
+          '[gpt-5.3-codex ◕ high · Fast]',
+          'codex-hud git:(main +!?$ ↑1)',
+          '◷ 15m',
+          '52.4 token/s',
+          '2.5s',
           '98%',
           'cmp:1',
+          '███░░░░░░░ 34% (162k/475k)',
+          '5h: 76% left (3h15m)',
+          '7d: 42% left (4d7h · ~0% 1d23h)',
+          '$0.42',
         ],
         surfaceName,
       );
     }
 
-    // Single-line ANSI bar also preserves Codex native backbone order before enhanced telemetry.
+    const wideEff = resolveEffectiveConfig(createDefaultHudConfig('full'), {
+      termWidth: 220,
+      detectedColorMode: 'ansi16',
+    });
+    const wideSingleText = stripAnsi(
+      renderAnsiBar(buildSnapshotViewModel(state, wideEff, PREVIEW_FIXTURE_NOW_MS), { singleLine: true }),
+    );
     assertInOrder(
-      s2SingleText,
-      ['gpt-5.3-codex', 'git:main', 'ctx', '5h 76% (resets 15:15)'],
+      wideSingleText,
+      [
+        '[gpt-5.3-codex ◕ high · Fast]',
+        'codex-hud git:(main +!?$ ↑1)',
+        '◷ 15m',
+        '52.4 token/s',
+        'Context ███░░░░░░░ 34%',
+        '5h: 76% left (3h15m)',
+      ],
       'S2 ansi-bar --single-line',
     );
+    assert.ok(s2SingleText.includes('[gpt-5.3-codex ◕ high · Fast]'));
 
-    // Local timezone offset propagates identically across all 5 surfaces.
-    const vmCst = buildSnapshotViewModel(state, eff, PREVIEW_FIXTURE_NOW_MS, { utcOffsetMinutes: () => 480 });
-    for (const [surfaceName, output] of [
-      ['S1 mcp-uitree CST', flattenUiTreeText(renderMcpUiTree(vmCst))],
-      ['S2 ansi-bar CST', stripAnsi(renderAnsiBar(vmCst))],
-      ['S3 tmux-bar CST', renderTmuxBar(vmCst)],
-      ['S4 inspector CST', stripAnsi(renderInspectorFrame(vmCst))],
-      ['S5 markdown CST', renderMarkdownSnapshot(vmCst).markdown],
-    ] as const) {
-      assert.ok(output.includes('5h 76% (resets 23:15)'), `${surfaceName} missing CST 5h reset in:\n${output}`);
-      assert.ok(output.includes('7d 52% (resets 12-02 10:40)'), `${surfaceName} missing CST 7d reset in:\n${output}`);
-    }
-
-    // S5 contentDigest ignores generatedAtMs wall-clock drift WITHOUT faking quota.
+    // S5 contentDigest ignores wall-clock drift on generatedAtMs and elapsedSeconds WITHOUT faking quota.
     const vmLater = buildSnapshotViewModel(state, eff, PREVIEW_FIXTURE_NOW_MS + 60_000);
     const s5Later = renderMarkdownSnapshot(vmLater);
     assert.equal(s5Later.contentDigest, s5.contentDigest);
   });
 
-  void it('keeps failed activity counts, expired quota reset markers, and preset filtering aligned across all 5 surfaces', () => {
+  void it('keeps failed activity counts, expired/full quota markers, and preset filtering aligned across all 5 surfaces', () => {
     const base = createPreviewSessionState();
     const withFail = {
       ...base,
@@ -137,29 +136,45 @@ void describe('PARITY-01: all 5 surfaces render identical numeric metrics and Co
         ...base.tools,
         {
           id: 't-fail',
-          name: 'exec',
-          target: 'bad.sh',
+          name: 'read_file',
+          target: 'bad.ts',
           status: 'failed' as const,
           startedAtMs: PREVIEW_FIXTURE_NOW_MS - 100,
           completedAtMs: PREVIEW_FIXTURE_NOW_MS,
           durationMs: 100,
         },
+        {
+          id: 't-exec-fail',
+          name: 'exec',
+          target: 'fail.sh',
+          status: 'failed' as const,
+          startedAtMs: PREVIEW_FIXTURE_NOW_MS - 500,
+          completedAtMs: PREVIEW_FIXTURE_NOW_MS - 400,
+          durationMs: 100,
+        },
       ],
     };
 
-    // Failed tool count (!1) is visible on S1, S2, and S3.
     const fullEff = resolveEffectiveConfig(createDefaultHudConfig('full'), {
-      termWidth: 140,
+      termWidth: 180,
+      detectedColorMode: 'none',
+    });
+    const compactEff = resolveEffectiveConfig(createDefaultHudConfig('compact'), {
+      termWidth: 180,
       detectedColorMode: 'none',
     });
     const fullVm = buildSnapshotViewModel(withFail, fullEff, PREVIEW_FIXTURE_NOW_MS);
-    assert.ok(flattenUiTreeText(renderMcpUiTree(fullVm)).includes('!1'));
-    assert.ok(stripAnsi(renderAnsiBar(fullVm)).includes('!1'));
-    assert.ok(renderTmuxBar(fullVm).includes('!1'));
+    const compactVm = buildSnapshotViewModel(withFail, compactEff, PREVIEW_FIXTURE_NOW_MS);
+    assert.ok(flattenUiTreeText(renderMcpUiTree(fullVm)).includes('◐ exec ×3 (!1)'));
+    assert.ok(flattenUiTreeText(renderMcpUiTree(fullVm)).includes('✗ read_file ×1'));
+    assert.ok(stripAnsi(renderAnsiBar(compactVm)).includes('◐ exec ×3 (!1)'));
+    assert.ok(stripAnsi(renderAnsiBar(fullVm)).includes('✗ read_file(bad.ts)'));
+    assert.ok(renderTmuxBar(fullVm).includes('◐ exec ×3 (!1)'));
+    assert.ok(renderTmuxBar(fullVm).includes('✗ read_file ×1'));
 
-    // Supplement preset preserves git -> quota -> perf -> badges -> activity order.
+    // Supplement preset preserves dir+git -> duration -> perf -> badges -> quota order and omits model/context.
     const suppEff = resolveEffectiveConfig(createDefaultHudConfig('supplement'), {
-      termWidth: 140,
+      termWidth: 160,
       detectedColorMode: 'none',
     });
     const suppVm = buildSnapshotViewModel(withFail, suppEff, PREVIEW_FIXTURE_NOW_MS);
@@ -170,13 +185,22 @@ void describe('PARITY-01: all 5 surfaces render identical numeric metrics and Co
     ] as const) {
       assertInOrder(
         output,
-        ['git:main', '5h 76% (resets 15:15)', '7d 52% (resets 12-02 02:40)', 'cache:98%', '[cmp:1]'],
+        [
+          'codex-hud git:(main +!?$ ↑1)',
+          '◷ 15m',
+          '52.4 token/s',
+          'TTFT 2.5s',
+          'Cache 98%',
+          '[cmp:1]',
+          '5h: 76% left (3h15m)',
+        ],
         label,
       );
-      assert.equal(output.includes('gpt-5.3-codex (high'), false);
+      assert.equal(output.includes('[gpt-5.3-codex'), false);
+      assert.equal(output.includes('Context '), false);
     }
 
-    // Zen preset hides model/git/perf/badges/activity sections across all 5 surfaces while keeping context + quota.
+    // Zen preset hides model/git/duration/perf/badges/activity sections across all 5 surfaces while keeping Context + Quota.
     const zenEff = resolveEffectiveConfig(createDefaultHudConfig('zen'), {
       termWidth: 140,
       detectedColorMode: 'none',
@@ -187,48 +211,59 @@ void describe('PARITY-01: all 5 surfaces render identical numeric metrics and Co
       stripAnsi(renderAnsiBar(zenVm)),
       renderTmuxBar(zenVm),
       stripAnsi(renderInspectorFrame(zenVm)),
-      renderMarkdownSnapshot(zenVm).markdown,
+      renderMarkdownSnapshot(zenVm).markdown.replaceAll('\\', ''),
     ]) {
       assert.ok(output.includes('34%'));
-      assert.ok(output.includes('5h 76% (resets 15:15)'));
+      assert.ok(output.includes('5h: 76% left (3h15m)'));
       assert.equal(output.includes('gpt-5.3-codex'), false);
-      assert.equal(output.includes('98%'), false);
+      assert.equal(output.includes('52.4 token/s'), false);
       assert.equal(output.includes('cmp:1'), false);
     }
 
-    // Expired quota window renders '(reset)' identically across all 5 surfaces.
-    const expiredState = {
+    // Expired quota window renders '(reset)' and 100% full window omits parentheses across all 5 surfaces.
+    const edgeQuotaState = {
       ...base,
       rateLimits: {
         ...base.rateLimits!,
         primary: { usedPercent: 24, windowMinutes: 300, resetsAtSec: Math.floor(PREVIEW_FIXTURE_NOW_MS / 1000) - 5 },
+        secondary: {
+          usedPercent: 0,
+          windowMinutes: 10_080,
+          resetsAtSec: Math.floor(PREVIEW_FIXTURE_NOW_MS / 1000) + 500_000,
+        },
       },
     };
-    const expiredVm = buildSnapshotViewModel(expiredState, zenEff, PREVIEW_FIXTURE_NOW_MS);
+    const edgeVm = buildSnapshotViewModel(edgeQuotaState, zenEff, PREVIEW_FIXTURE_NOW_MS);
     for (const output of [
-      flattenUiTreeText(renderMcpUiTree(expiredVm)),
-      stripAnsi(renderAnsiBar(expiredVm)),
-      renderTmuxBar(expiredVm),
-      stripAnsi(renderInspectorFrame(expiredVm)),
-      renderMarkdownSnapshot(expiredVm).markdown,
+      flattenUiTreeText(renderMcpUiTree(edgeVm)),
+      stripAnsi(renderAnsiBar(edgeVm)),
+      renderTmuxBar(edgeVm),
+      stripAnsi(renderInspectorFrame(edgeVm)),
+      renderMarkdownSnapshot(edgeVm).markdown.replaceAll('\\', ''),
     ]) {
-      assert.ok(output.includes('5h 76% (reset)'), `missing expired reset tag in:\n${output}`);
+      assert.ok(output.includes('5h: 76% left (reset)'), `missing expired reset tag in:\n${output}`);
+      assert.ok(output.includes('7d: 100% left'), `missing full 100% left in:\n${output}`);
+      assert.equal(
+        output.includes('7d: 100% left ('),
+        false,
+        `unexpected reset parens for 100% full window:\n${output}`,
+      );
     }
 
     // Agents preset surfaces agents on S1/S2/S3 even though activity summary line is disabled.
     const agentsEff = resolveEffectiveConfig(createDefaultHudConfig('agents'), {
-      termWidth: 140,
+      termWidth: 160,
       detectedColorMode: 'none',
     });
     const agentsVm = buildSnapshotViewModel(withFail, agentsEff, PREVIEW_FIXTURE_NOW_MS);
-    assert.ok(flattenUiTreeText(renderMcpUiTree(agentsVm)).includes('agents:'));
-    assert.ok(renderTmuxBar(agentsVm).includes('agents:'));
+    assert.ok(flattenUiTreeText(renderMcpUiTree(agentsVm)).includes('Agents:'));
+    assert.ok(renderTmuxBar(agentsVm).includes('Agents ('));
   });
 
   void it('keeps S1 MCP v1 and v2 free of idle clutter and duplicate detail rows while aligning counts across surfaces', () => {
     const base = createPreviewSessionState();
     const fullEff = resolveEffectiveConfig(createDefaultHudConfig('full'), {
-      termWidth: 140,
+      termWidth: 160,
       detectedColorMode: 'none',
     });
     const s1V1 = flattenUiTreeText(renderMcpUiTree(buildSnapshotViewModel(base, fullEff, PREVIEW_FIXTURE_NOW_MS)));
@@ -244,16 +279,16 @@ void describe('PARITY-01: all 5 surfaces render identical numeric metrics and Co
       ['S1 v1', s1V1],
       ['S1 v2', s1V2],
     ] as const) {
-      assert.ok(output.includes('tools:*1/3 (*exec x2, apply_patch)'), `unexpected ${label} tools:\n${output}`);
-      assert.ok(output.includes('skills:2/4 (codebase-design x2, tdd)'), `unexpected ${label} skills:\n${output}`);
-      assert.ok(output.includes('mcps:2/3 (*context7, github)'), `unexpected ${label} mcps:\n${output}`);
+      assert.ok(output.includes('◐ exec ×2 | ✓ apply_patch ×1'), `unexpected ${label} tools:\n${output}`);
+      assert.ok(output.includes('✓ Skills (2/4): codebase-design ×2, tdd'), `unexpected ${label} skills:\n${output}`);
+      assert.ok(output.includes('◐ MCPs (2/3): ◐ context7, github'), `unexpected ${label} mcps:\n${output}`);
       assert.equal(output.includes('security-and-hardening'), false, `${label} leaked idle skill:\n${output}`);
       assert.equal(output.includes('sqlite'), false, `${label} leaked idle MCP:\n${output}`);
       assert.equal(output.split('codebase-design').length - 1, 1, `${label} duplicated skill name:\n${output}`);
     }
 
-    assert.ok(s3.includes('skills:2/4'), `missing skills:2/4 in S3:\n${s3}`);
-    assert.ok(s3.includes('mcps:2/3'), `missing mcps:2/3 in S3:\n${s3}`);
+    assert.ok(s3.includes('Skills (2/4)'), `missing Skills (2/4) in S3:\n${s3}`);
+    assert.ok(s3.includes('MCPs (2/3)'), `missing MCPs (2/3) in S3:\n${s3}`);
     assert.ok(s4.includes('Skills (2/4)'), `missing Skills (2/4) in S4:\n${s4}`);
     assert.ok(s4.includes('MCPs (2/3)'), `missing MCPs (2/3) in S4:\n${s4}`);
     assert.ok(s5.includes('## Skills (2/4)'), `missing ## Skills (2/4) in S5:\n${s5}`);
@@ -263,28 +298,28 @@ void describe('PARITY-01: all 5 surfaces render identical numeric metrics and Co
   void it('inlines invoked names on compact ANSI bar, keeps idle summaries compact, and caps overflow above 12 items', () => {
     const base = createPreviewSessionState();
     const compactEff = resolveEffectiveConfig(createDefaultHudConfig('compact'), {
-      termWidth: 180,
+      termWidth: 200,
       detectedColorMode: 'none',
     });
     const compactS2 = stripAnsi(renderAnsiBar(buildSnapshotViewModel(base, compactEff, PREVIEW_FIXTURE_NOW_MS)));
-    assert.ok(compactS2.includes('tools *1/3 (*exec x2, apply_patch)'), `unexpected compact S2 tools:\n${compactS2}`);
+    assert.ok(compactS2.includes('◐ exec ×2 | ✓ apply_patch ×1'), `unexpected compact S2 tools:\n${compactS2}`);
     assert.ok(
-      compactS2.includes('skills 2/4 (codebase-design x2, tdd)'),
+      compactS2.includes('✓ Skills (2/4): codebase-design ×2, tdd'),
       `unexpected compact S2 skills:\n${compactS2}`,
     );
-    assert.ok(compactS2.includes('mcps 2/3 (*context7, github)'), `unexpected compact S2 mcps:\n${compactS2}`);
+    assert.ok(compactS2.includes('◐ MCPs (2/3): ◐ context7, github'), `unexpected compact S2 mcps:\n${compactS2}`);
 
     const fullEff = resolveEffectiveConfig(createDefaultHudConfig('full'), {
-      termWidth: 140,
+      termWidth: 160,
       detectedColorMode: 'none',
     });
     const idleS1 = flattenUiTreeText(
       renderMcpUiTree(buildSnapshotViewModel({ ...base, skills: [], mcps: [] }, fullEff, PREVIEW_FIXTURE_NOW_MS)),
     );
-    assert.ok(idleS1.includes('skills:4'), `missing skills:4 in idle S1:\n${idleS1}`);
-    assert.ok(idleS1.includes('mcps:3'), `missing mcps:3 in idle S1:\n${idleS1}`);
-    assert.equal(idleS1.includes('skills:4 ('), false);
-    assert.equal(idleS1.includes('mcps:3 ('), false);
+    assert.ok(idleS1.includes('Skills (4)'), `missing Skills (4) in idle S1:\n${idleS1}`);
+    assert.ok(idleS1.includes('MCPs (3)'), `missing MCPs (3) in idle S1:\n${idleS1}`);
+    assert.equal(idleS1.includes('Skills (4):'), false);
+    assert.equal(idleS1.includes('MCPs (3):'), false);
 
     const manySkills = Array.from({ length: 14 }, (_, idx) => ({
       name: `skill-${String(idx + 1).padStart(2, '0')}`,
@@ -297,7 +332,8 @@ void describe('PARITY-01: all 5 surfaces render identical numeric metrics and Co
         buildSnapshotViewModel({ ...base, skills: manySkills, loadedSkills: [] }, fullEff, PREVIEW_FIXTURE_NOW_MS),
       ),
     );
-    assert.ok(manyS1.includes('skills:14/14 ('), `missing 14/14 count:\n${manyS1}`);
-    assert.ok(manyS1.includes(', +2)'), `missing +2 overflow guard:\n${manyS1}`);
+    assert.ok(manyS1.includes('✓ Skills (14/14): '), `missing 14/14 count:\n${manyS1}`);
+    assert.ok(manyS1.includes('(+2)'), `missing +2 overflow cap:\n${manyS1}`);
+    assert.equal(manyS1.includes('skill-13'), false, `13th skill leaked past 12-item cap:\n${manyS1}`);
   });
 });

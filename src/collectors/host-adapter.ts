@@ -181,6 +181,7 @@ function buildPassiveSessionState(
       loadedMcpServers: acc?.loadedMcpServers ?? [],
       loadedSkills: acc?.loadedSkills ?? [],
       pendingApproval: hookState?.pendingApproval ?? null,
+      sessionStartedAtMs: acc?.sessionStartedAtMs ?? selected?.createdAtMs ?? null,
       updatedAtMs: Math.max(acc?.updatedAtMs ?? 0, hookState?.updatedAtMs ?? 0, selected?.updatedAtMs ?? 0) || null,
     },
   };

@@ -10,16 +10,23 @@ function formatMcpParts(
 ): { readonly sym: string; readonly label: string; readonly color: string } {
   const sym =
     item.status === 'running'
-      ? `${p.cyan}▸${p.reset}`
+      ? `${p.yellow}◐${p.reset}`
       : item.status === 'failed'
         ? `${p.red}✗${p.reset}`
         : item.status === 'completed'
           ? `${p.green}✓${p.reset}`
           : `${p.gray}○${p.reset}`;
   const callPart = item.tool !== null ? `${item.server}:${item.tool}` : item.server;
-  const countPart = item.callCount > 1 ? ` x${item.callCount}` : '';
+  const countPart = item.callCount > 1 ? ` ×${item.callCount}` : '';
   const failPart = item.failCount > 0 ? ` (!${item.failCount})` : '';
-  const color = item.status === 'running' ? p.white : item.status === 'failed' ? p.red : p.gray;
+  const color =
+    item.status === 'running'
+      ? p.cyan
+      : item.status === 'failed'
+        ? p.red
+        : item.status === 'completed'
+          ? p.white
+          : p.gray;
   return { sym, label: `${callPart}${countPart}${failPart}`, color };
 }
 
@@ -39,8 +46,8 @@ export function renderMcpsLine(
   });
 
   return packActivityLine({
-    prefix: `${palette.gray}mcps${palette.reset} `,
-    separator: ` ${palette.gray}·${palette.reset} `,
+    prefix: `${palette.gray}MCPs (${vm.activity.mcps.length}):${palette.reset} `,
+    separator: ` ${palette.gray}|${palette.reset} `,
     items,
     maxItems: vm.config.maxItemsPerLine,
     termWidth: vm.config.termWidth,

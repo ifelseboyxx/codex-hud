@@ -167,12 +167,18 @@ export function resolveCostTelemetry(
   return null;
 }
 
+const BINARY_1M_TOKENS = 1_048_576;
+const BINARY_2M_TOKENS = 2_097_152;
+
 export function formatCompactTokens(tokens: number): string {
   if (!Number.isFinite(tokens) || tokens < 0) return '0';
-  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M`;
-  if (tokens >= 10_000) return `${Math.round(tokens / 1_000)}k`;
-  if (tokens >= 1_000) return `${(tokens / 1_000).toFixed(1)}k`;
-  return String(Math.round(tokens));
+  const val = Math.round(tokens);
+  if (val === 1_000_000 || val === BINARY_1M_TOKENS) return '1M';
+  if (val === 2_000_000 || val === BINARY_2M_TOKENS) return '2M';
+  if (val >= 1_000_000) return `${(val / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+  if (val >= 10_000) return `${Math.round(val / 1_000)}k`;
+  if (val >= 1_000) return `${(val / 1_000).toFixed(1).replace(/\.0$/, '')}k`;
+  return String(val);
 }
 
 export function formatDurationMs(ms: number): string {
@@ -183,4 +189,50 @@ export function formatDurationMs(ms: number): string {
   const mins = Math.floor(sec / 60);
   const remSec = Math.round(sec % 60);
   return remSec > 0 ? `${mins}m${remSec}s` : `${mins}m`;
+}
+
+export function formatTtftMs(ms: number): string {
+  if (!Number.isFinite(ms) || ms < 0) return '0ms';
+  if (ms < 999.5) return `${Math.max(1, Math.round(ms))}ms`;
+  const sec = ms / 1000;
+  if (sec < 59.95) return `${sec.toFixed(1).replace(/\.0$/, '')}s`;
+  const total = Math.round(sec);
+  const mins = Math.floor(total / 60);
+  const remSec = total % 60;
+  return remSec > 0 ? `${mins}m${remSec}s` : `${mins}m`;
+}
+
+function formatTpsNumber(tps: number): string {
+  if (!Number.isFinite(tps) || tps <= 0) return '0';
+  return tps >= 100 ? tps.toFixed(0) : tps.toFixed(1).replace(/\.0$/, '');
+}
+
+export function formatTpsText(tps: number): string {
+  return `${formatTpsNumber(tps)} token/s`;
+}
+
+export function formatSessionElapsed(sec: number): string {
+  if (!Number.isFinite(sec) || sec < 0) return '';
+  const total = Math.trunc(sec);
+  if (total < 60) return '<1m';
+  const days = Math.floor(total / 86_400);
+  const rem = total % 86_400;
+  const hours = Math.floor(rem / 3_600);
+  const mins = Math.floor((rem % 3_600) / 60);
+  if (days > 0) return `${days}d ${hours}h`;
+  if (hours > 0) return `${hours}h ${mins}m`;
+  return `${mins}m`;
+}
+
+export function formatQuotaCountdown(sec: number): string {
+  if (!Number.isFinite(sec) || sec < 0) return '';
+  const total = Math.trunc(sec);
+  if (total < 60) return '<1m';
+  const days = Math.floor(total / 86_400);
+  const rem = total % 86_400;
+  const hours = Math.floor(rem / 3_600);
+  const mins = Math.floor((rem % 3_600) / 60);
+  if (days > 0) return hours > 0 ? `${days}d${hours}h` : `${days}d`;
+  if (hours > 0) return mins > 0 ? `${hours}h${mins}m` : `${hours}h`;
+  return `${mins}m`;
 }

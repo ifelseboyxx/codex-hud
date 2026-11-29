@@ -10,7 +10,7 @@ function formatAgentParts(
 ): { readonly sym: string; readonly label: string; readonly color: string } {
   const sym =
     item.status === 'running'
-      ? `${p.magenta}▸${p.reset}`
+      ? `${p.yellow}◐${p.reset}`
       : item.status === 'failed'
         ? `${p.red}✗${p.reset}`
         : item.status === 'interrupted'
@@ -18,7 +18,7 @@ function formatAgentParts(
           : `${p.green}✓${p.reset}`;
   const roleTag = item.role !== null ? `:${item.role}` : '';
   const modelTag = item.model !== null ? ` (${item.model})` : '';
-  const color = item.status === 'running' ? p.white : item.status === 'failed' ? p.red : p.gray;
+  const color = item.status === 'running' ? p.magenta : item.status === 'failed' ? p.red : p.gray;
   return { sym, label: `${item.name}${roleTag}${modelTag}`, color };
 }
 
@@ -38,8 +38,8 @@ export function renderAgentsLine(
   });
 
   return packActivityLine({
-    prefix: `${palette.gray}agents${palette.reset} `,
-    separator: ` ${palette.gray}·${palette.reset} `,
+    prefix: `${palette.magenta}Agents:${palette.reset} `,
+    separator: ` ${palette.gray}|${palette.reset} `,
     items,
     maxItems: vm.config.maxItemsPerLine,
     termWidth: vm.config.termWidth,

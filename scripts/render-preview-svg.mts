@@ -23,29 +23,27 @@ function escapeXml(text: string): string {
 
 function colorForLine(idx: number, line: string): string {
   if (line.startsWith('$ ')) return '#38bdf8';
-  if (line.startsWith('[')) return '#94a3b8';
-  if (idx === 1) return '#38bdf8';
-  if (line.startsWith('ctx ')) return '#4ade80';
-  if (line.startsWith('cache:') || line.startsWith('ttft:') || line.startsWith('tps:')) return '#fbbf24';
-  if (line.startsWith('act ')) return '#cbd5e1';
-  if (line.startsWith('tools ')) return '#e2e8f0';
-  if (line.startsWith('skills ')) return '#86efac';
-  if (line.startsWith('mcps ')) return '#c084fc';
-  if (line.startsWith('agents ')) return '#93c5fd';
+  if (idx === 1 || line.startsWith('[')) return '#38bdf8';
+  if (line.includes('token/s') && !line.startsWith('[')) return '#fbbf24';
+  if (line.startsWith('Context ')) return '#4ade80';
+  if (line.startsWith('Tools ') || line.startsWith('◐ ') || line.startsWith('✓ ')) return '#e2e8f0';
+  if (line.startsWith('Skills ')) return '#86efac';
+  if (line.startsWith('MCPs ')) return '#c084fc';
+  if (line.startsWith('Agents:')) return '#93c5fd';
   return '#e2e8f0';
 }
 
 export function buildPreviewSvg(): string {
   const fixture = createPreviewSessionState();
   const fullEff = resolveEffectiveConfig(createDefaultHudConfig('full'), {
-    termWidth: 112,
+    termWidth: 120,
     detectedColorMode: 'none',
   });
   const fullVm = buildSnapshotViewModel(fixture, fullEff, PREVIEW_FIXTURE_NOW_MS);
   const fullLines = stripAnsi(renderAnsiBar(fullVm)).split('\n');
 
   const suppEff = resolveEffectiveConfig(createDefaultHudConfig('supplement'), {
-    termWidth: 112,
+    termWidth: 120,
     detectedColorMode: 'none',
   });
   const suppVm = buildSnapshotViewModel(fixture, suppEff, PREVIEW_FIXTURE_NOW_MS);

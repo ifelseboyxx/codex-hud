@@ -4,7 +4,7 @@ import { getAnsiPalette, truncateToWidth } from '../ansi.ts';
 import { formatOsc8Overflow } from '../file-link.ts';
 import { renderActivityLine } from '../lines/activity.ts';
 import { renderAgentsLine } from '../lines/agents.ts';
-import { renderIdentityLine } from '../lines/identity.ts';
+import { renderIdentityLines } from '../lines/identity.ts';
 import { renderMcpsLine } from '../lines/mcps.ts';
 import { renderSkillsLine } from '../lines/skills.ts';
 import { renderToolsLine } from '../lines/tools.ts';
@@ -24,10 +24,8 @@ function renderAnsiBarLines(vm: SnapshotViewModel, options: AnsiBarRenderOptions
 
   const renderByLine = (lineId: LineModuleId): string[] => {
     switch (lineId) {
-      case 'identity': {
-        const rendered = renderIdentityLine(vm, palette);
-        return rendered.length > 0 ? [rendered] : [];
-      }
+      case 'identity':
+        return renderIdentityLines(vm, palette);
       case 'usage':
         return renderUsageLines(vm, palette);
       case 'activity': {

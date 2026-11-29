@@ -406,13 +406,18 @@ export function foldRolloutJsonLine(acc: RolloutAccumulator, line: string): void
   const topType = nonEmptyStr(parsed.type);
   if (topType === undefined) return;
   const tsMs = parseIsoTimestampMs(parsed.timestamp);
-  if (tsMs !== null) acc.updatedAtMs = tsMs;
+  if (tsMs !== null) {
+    acc.updatedAtMs = tsMs;
+    if (acc.sessionStartedAtMs === null) acc.sessionStartedAtMs = tsMs;
+  }
 
   const payload = isPlainObject(parsed.payload) ? parsed.payload : parsed;
   if (topType === 'session_meta') {
     acc.threadId = nonEmptyStr(payload.id) ?? nonEmptyStr(payload.session_id) ?? acc.threadId;
     acc.cwd = nonEmptyStr(payload.cwd) ?? acc.cwd;
     acc.cliVersion = nonEmptyStr(payload.cli_version) ?? acc.cliVersion;
+    const metaStartMs = parseIsoTimestampMs(payload.timestamp) ?? tsMs;
+    if (metaStartMs !== null) acc.sessionStartedAtMs = metaStartMs;
   } else if (topType === 'turn_context') {
     acc.model = nonEmptyStr(payload.model) ?? acc.model;
     acc.reasoningEffort = nonEmptyStr(payload.effort) ?? acc.reasoningEffort;

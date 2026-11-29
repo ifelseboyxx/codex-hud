@@ -1,7 +1,7 @@
 import { type Dirent, opendirSync } from 'node:fs';
 import path from 'node:path';
 
-import { isPlainObject, nonEmptyStr } from '../domain/guards.ts';
+import { isPlainObject, nonEmptyStr, parseIsoTimestampMs } from '../domain/guards.ts';
 import { isSameOrDescendantPath, toComparePath } from '../domain/path-policy.ts';
 import { truncatePlainChars } from '../domain/text.ts';
 import { lstatIfPresentSync, readRegularFileRangeSync } from '../platform/atomic-fs.ts';
@@ -25,6 +25,7 @@ export interface DiscoveredCodexSession {
   readonly title: string | null;
   readonly model: string | null;
   readonly reasoningEffort: string | null;
+  readonly createdAtMs: number | null;
   readonly updatedAtMs: number;
   readonly isLocked: boolean;
   readonly isSubagent: boolean;
@@ -39,6 +40,7 @@ export interface SessionResolutionResult {
 interface RolloutHeaderMeta {
   readonly threadId: string | null;
   readonly cwd: string | null;
+  readonly createdAtMs: number | null;
   readonly isSubagent: boolean;
 }
 
@@ -128,6 +130,7 @@ function queryStateSqliteSessions(
         colSet.has('title') ? 'title' : 'NULL AS title',
         colSet.has('model') ? 'model' : 'NULL AS model',
         colSet.has('reasoning_effort') ? 'reasoning_effort' : 'NULL AS reasoning_effort',
+        colSet.has('created_at') ? 'created_at' : 'NULL AS created_at',
         `${recencyExpr} AS recency_ts`,
         colSet.has('thread_source') ? 'thread_source' : 'NULL AS thread_source',
         colSet.has('source') ? 'source' : 'NULL AS source',
@@ -170,6 +173,8 @@ function queryStateSqliteSessions(
     const rawTitle = nonEmptyStr(row.name) ?? nonEmptyStr(row.title) ?? null;
     const rawTs = typeof row.recency_ts === 'number' && Number.isFinite(row.recency_ts) ? row.recency_ts : 0;
     const updatedAtMs = rawTs > 0 && rawTs < 1_000_000_000_000 ? rawTs * 1000 : rawTs;
+    const rawCreated = typeof row.created_at === 'number' && Number.isFinite(row.created_at) ? row.created_at : 0;
+    const createdAtMs = rawCreated > 0 ? (rawCreated < 1_000_000_000_000 ? rawCreated * 1000 : rawCreated) : null;
     const rawThreadSource = typeof row.thread_source === 'string' ? row.thread_source.toLowerCase() : '';
     const rawSource = typeof row.source === 'string' ? row.source.toLowerCase() : '';
     const isSubagent =
@@ -184,6 +189,7 @@ function queryStateSqliteSessions(
       title: rawTitle !== null ? truncatePlainChars(rawTitle, 80) : null,
       model: nonEmptyStr(row.model) ?? null,
       reasoningEffort: nonEmptyStr(row.reasoning_effort) ?? null,
+      createdAtMs,
       updatedAtMs,
       isLocked: lockIds.has(threadId),
       isSubagent,
@@ -194,20 +200,25 @@ function queryStateSqliteSessions(
 
 function readRolloutHeaderMeta(safeRolloutPath: string, platform: NodeJS.Platform): RolloutHeaderMeta {
   const slice = readRegularFileRangeSync(safeRolloutPath, 0, ROLLOUT_HEADER_BYTES, { platform });
-  if (slice === null) return { threadId: null, cwd: null, isSubagent: false };
+  if (slice === null) return { threadId: null, cwd: null, createdAtMs: null, isSubagent: false };
   const text = slice.buffer.toString('utf8');
   let threadId: string | null = null;
   let cwd: string | null = null;
+  let createdAtMs: number | null = null;
   let isSubagent = false;
   for (const line of text.split(/\r?\n/).slice(0, 12)) {
     if (line.trim().length === 0) continue;
     try {
       const parsed: unknown = JSON.parse(line);
       if (!isPlainObject(parsed)) continue;
+      const topTs = parseIsoTimestampMs(parsed.timestamp);
+      if (topTs !== null && createdAtMs === null) createdAtMs = topTs;
       const payload = isPlainObject(parsed.payload) ? parsed.payload : parsed;
       if (parsed.type === 'session_meta') {
         threadId = nonEmptyStr(payload.id) ?? nonEmptyStr(payload.session_id) ?? threadId;
         cwd = nonEmptyStr(payload.cwd) ?? cwd;
+        const metaTs = parseIsoTimestampMs(payload.timestamp) ?? topTs;
+        if (metaTs !== null) createdAtMs = metaTs;
         if (nonEmptyStr(payload.parent_thread_id) !== undefined || nonEmptyStr(payload.agent_path) !== undefined) {
           isSubagent = true;
         }
@@ -218,7 +229,7 @@ function readRolloutHeaderMeta(safeRolloutPath: string, platform: NodeJS.Platfor
       // Truncated trailing line inside header chunk.
     }
   }
-  return { threadId, cwd, isSubagent };
+  return { threadId, cwd, createdAtMs, isSubagent };
 }
 
 function scanRolloutDirectorySessions(
@@ -276,6 +287,7 @@ function scanRolloutDirectorySessions(
       title: null,
       model: null,
       reasoningEffort: null,
+      createdAtMs: meta.createdAtMs,
       updatedAtMs: item.mtimeMs,
       isLocked: lockIds.has(threadId),
       isSubagent: meta.isSubagent,
@@ -308,6 +320,7 @@ export function listRecentCodexSessions(
           title: existing.title ?? s.title,
           model: existing.model ?? s.model,
           reasoningEffort: existing.reasoningEffort ?? s.reasoningEffort,
+          createdAtMs: existing.createdAtMs ?? s.createdAtMs,
           updatedAtMs: Math.max(existing.updatedAtMs, s.updatedAtMs),
           isSubagent: existing.isSubagent || s.isSubagent,
         });

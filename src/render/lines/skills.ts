@@ -5,7 +5,7 @@ import { packActivityLine, type PackableLineItem } from '../pack-line.ts';
 import type { OverflowRenderOptions } from './tools.ts';
 
 function formatSkillTag(item: NormalizedSkillItem, p: AnsiPalette): { readonly raw: string; readonly color: string } {
-  const count = item.invokedCount > 1 ? ` x${item.invokedCount}` : '';
+  const count = item.invokedCount > 1 ? ` ×${item.invokedCount}` : '';
   if (item.source === 'explicit') {
     return { raw: `$${item.name}${count}`, color: p.green };
   }
@@ -30,8 +30,8 @@ export function renderSkillsLine(
   });
 
   return packActivityLine({
-    prefix: `${palette.gray}skills${palette.reset} `,
-    separator: ` ${palette.gray}·${palette.reset} `,
+    prefix: `${palette.gray}Skills (${vm.activity.skills.length}):${palette.reset} `,
+    separator: ', ',
     items,
     maxItems: vm.config.maxItemsPerLine,
     termWidth: vm.config.termWidth,

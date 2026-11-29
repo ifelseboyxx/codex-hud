@@ -54,9 +54,9 @@ export function createPreviewSessionState(): SessionState {
         resetsAtSec: nowSec + 11_700,
       },
       secondary: {
-        usedPercent: 48,
+        usedPercent: 58,
         windowMinutes: 10_080,
-        resetsAtSec: nowSec + 312_000,
+        resetsAtSec: nowSec + 370_800,
       },
       observedAtMs: PREVIEW_FIXTURE_NOW_MS - 2_000,
       isCrossSessionFallback: false,
@@ -78,6 +78,10 @@ export function createPreviewSessionState(): SessionState {
       staged: 2,
       unstaged: 3,
       untracked: 1,
+      deleted: 0,
+      renamed: 0,
+      conflicted: 0,
+      stash: 1,
       ahead: 1,
       behind: 0,
     },
@@ -157,6 +161,7 @@ export function createPreviewSessionState(): SessionState {
     loadedMcpServers: ['context7', 'github', 'sqlite'],
     loadedSkills: ['codebase-design', 'tdd', 'security-and-hardening', 'codex-hud'],
     pendingApproval: null,
+    sessionStartedAtMs: PREVIEW_FIXTURE_NOW_MS - 15 * 60 * 1000,
     updatedAtMs: PREVIEW_FIXTURE_NOW_MS - 1_000,
   };
 }

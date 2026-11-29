@@ -31,7 +31,7 @@ The complete untruncated record of a session's tools, skills, MCP calls, subagen
 _Avoid_: session dump, overflow log, full history
 
 **Quota Window**:
-A `5h` (primary) or `7d` (secondary) rate-limit window carrying remaining percentage, window duration, absolute reset timestamp, and formatted local reset time (`HH:MM` on the same local date, `MM-DD HH:MM` on a different date).
+A `5h` (primary) or `7d` (secondary) rate-limit window carrying remaining percentage, window duration, countdown until reset (`3h51m`, `4d7h`), and depletion pace ETA (`~0% 2h12m`) when projected burn exceeds the window budget.
 _Avoid_: rate bucket, limit bar
 
 **Context Budget**:
@@ -47,7 +47,7 @@ An independently pluggable and reorderable HUD row (`identity`, `usage`, `activi
 _Avoid_: row widget, footer slot
 
 **Inline Segment**:
-An individually toggleable field within a composite HUD row (`model`, `git`, `context`, `quota`, `cost`, `perf`, `badges`), aligned to the native Codex CLI statusline backbone (`model -> git -> context -> quota -> cost`) followed by enhanced telemetry (`perf -> badges`).
+An individually toggleable field within a composite HUD row (`model`, `git`, `duration`, `perf`, `badges`, `context`, `quota`, `cost`), grouping identity & performance (`model -> dir+git -> duration -> perf -> badges`) above usage (`context -> quota -> cost`).
 _Avoid_: chip, pill
 
 **Hook Ownership**:

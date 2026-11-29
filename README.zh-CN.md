@@ -5,7 +5,7 @@
 # codex-hud
 
 **面向 OpenAI Codex CLI 的零凭据实时终端 HUD 与官方原生 MCP Statusline Provider。**<br>
-主干对齐原生状态栏顺序，提供 5h/7d 本地重置时间、Cache 命中率、TTFT、解码速率（`tps`）与本次会话调用的 Tools / Skills / MCPs——零网络，零运行时依赖。
+实时展示模型胶囊、目录与 Git 状态、会话耗时（`◷`）、解码 `token/s` / TTFT / Cache%、10 格上下文进度条、5h/7d 配额倒计时与耗尽预测（`~0% ETA`）及已调用 Tools / Skills / MCPs——零网络，零运行时依赖。
 
 [![CI](https://github.com/ifelseboyxx/codex-hud/actions/workflows/ci.yml/badge.svg)](https://github.com/ifelseboyxx/codex-hud/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -16,17 +16,17 @@
 
 [安装与升级](#安装与升级) · [显示效果](#显示效果) · [溢出检视](#溢出检视) · [配置与自定义](#配置与自定义) · [卸载](#卸载) · [English](README.md)
 
-<img src="assets/preview.svg" width="100%" alt="codex-hud 终端状态栏预览图，展示对齐原生顺序的模型、Git 状态、上下文进度条、5h/7d 本地重置时间、Cache/TTFT/tps 性能指标、Tools/Skills/MCP/Agents 与 tmux 伴随状态栏">
+<img src="assets/preview.svg" width="100%" alt="codex-hud 终端状态栏预览图，展示模型胶囊、目录与 Git 状态、会话耗时、token/s、TTFT、Cache%、10 格上下文进度条、5h/7d 配额倒计时与耗尽预测、Tools/Skills/MCP/Agents 与 tmux 伴随状态栏">
 <br>
-<sub>默认 <code>full</code> 预设与 <code>tmux --preset supplement</code> 伴随栏：原生顺序主干、本地重置时间、性能遥测与活动明细</sub>
+<sub>默认 <code>full</code> 预设与 <code>tmux --preset supplement</code> 伴随栏：身份与性能遥测、10 格上下文进度条、5h/7d 配额耗尽预测与活动明细</sub>
 
 </div>
 
 ## 为什么做这个
 
-Codex CLI 内置的 `[tui] status_line` 虽已支持自动折行，但缺少 5h/7d 配额的本地重置时间、单轮 Prompt Cache 命中率与骤降异常告警、上轮精确 TTFT、可见文本解码速率（`tps`）、Git 工作区脏状态计数，以及本次会话到底高频调用了哪些 Tools、Skills、MCP 与子代理。
+Codex CLI 内置的 `[tui] status_line` 虽已支持自动折行，但缺少工作区目录名与 Git 脏状态/stash 标志、会话已持续耗时（`◷`）、解码吞吐（`token/s`）、上轮精确 TTFT、单轮 Prompt Cache 命中率与骤降告警、10 格可视化上下文进度条、5h/7d 配额倒计时与超速耗尽预测（`~0% ETA`），以及本次会话到底调用了哪些 Tools、Skills、MCP 与子代理。
 
-`codex-hud` 主干严格对齐 Codex CLI 原生状态栏顺序（`model -> git -> context -> 5h -> 7d -> cost`），并将增强遥测与已调用活动明细顺次衔接在后——由单一纯函数 `SnapshotViewModel` 驱动 **5 个数值完全一致的渲染面**，始终坚守**零二进制补丁、零 PTY 劫持、零凭据接触、零网络请求、零外部运行时依赖**。
+`codex-hud` 按清晰语义分行排布（`[Model] │ 目录 git:(...) │ ◷ 耗时 │ token/s · TTFT · Cache%` 搭配 `Context █░░░░░░░░░ % │ 5h | 7d` 及已调用活动）——由单一纯函数 `SnapshotViewModel` 驱动 **5 个数值完全一致的渲染面**，始终坚守**零二进制补丁、零 PTY 劫持、零凭据接触、零网络请求、零外部运行时依赖**。
 
 ### 与官方内置底栏及 `yetone/magpie` 的共存
 
@@ -35,29 +35,31 @@ Codex CLI 内置的 `[tui] status_line` 虽已支持自动折行，但缺少 5h/
 
 ## 显示效果
 
-在 Codex CLI 原生底栏（`S1`，`full` 预设）中，主干字段与原生一致，尾部直接展示性能指标及本次会话**实际调用过**的 Tools 频次、Skills 与 MCPs（不拿未调用的空闲项刷屏）：
+在 Codex CLI 原生底栏（`S1`，`full` 预设；`>= 0.174.0` 自动启用多行 `col`，`0.171–0.173` 按终端宽度自然折行）中，身份与性能指标居前，随后是 10 格上下文进度条、5h/7d 配额倒计时与耗尽预测，以及本次会话**实际调用过**的 Tools 频次、Skills 与 MCPs（不拿未调用的空闲项刷屏）：
 
 ```text
-gpt-5.3-codex (high · Fast) │ git:main +2 ~3 ?1 ^1 │ ctx 34% (162k/475k) │ 5h 76% (resets 15:15) │ 7d 52% (resets 12-02 02:40) │ cost $0.42 │ cache:98% · ttft:2.5s · tps:52.4 │ [cmp:1] │ tools:*1/3 (*exec x2, apply_patch) │ skills:2/4 (codebase-design x2, tdd) │ mcps:2/3 (*context7, github) │ agents:*1/2
+[gpt-5.3-codex ◕ high · Fast] │ codex-hud git:(main +!?$ ↑1) │ ◷ 15m │ 52.4 token/s · TTFT 2.5s · Cache 98% │ [cmp:1]
+Context ███░░░░░░░ 34% (162k/475k) │ 5h: 76% left (3h15m) | 7d: 42% left (4d7h · ~0% 1d23h) │ cost $0.42
+◐ exec ×2 | ✓ apply_patch ×1
+✓ Skills (2/4): codebase-design ×2, tdd │ ◐ MCPs (2/3): ◐ context7, github │ Agents (◐1/2): ◐ security_audit, ✓ test_runner
 ```
 
-在外置 ANSI 伴随模式（`codex-hud bar --preset full`）下，112–120 列终端会自动把增强遥测折成平衡双行，并在下方展开逐项明细：
+在外置 ANSI 伴随模式（`codex-hud bar --preset full`）下，下方同步展开逐项明细：
 
 ```text
-gpt-5.3-codex (high · Fast) │ git:main +2 ~3 ?1 ^1
-ctx ███░░░░░ 34% (162k/475k) │ 5h 76% (resets 15:15) · 7d 52% (resets 12-02 02:40) │ cost $0.42
-cache:98% · ttft:2.5s · tps:52.4 │ [cmp:1]
-act tools *1/3 · skills 2/4 · mcps 2/3 · agents *1/2
-tools ▸ exec(pnpm verify) · ✓ apply_patch(src/domain/quota.ts) 300ms · ✓ exec(src/render/ansi.ts) 800ms
-skills $codebase-design x2 · $tdd · codex-hud · security-and-hardening
-mcps ▸ context7:query-docs · ✓ github:get_pr · ○ sqlite
-agents ▸ security_audit:reviewer (gpt-5.3-codex) · ✓ test_runner:verifier (gpt-5.3-codex)
+[gpt-5.3-codex ◕ high · Fast] │ codex-hud git:(main +!?$ ↑1) │ ◷ 15m │ 52.4 token/s · TTFT 2.5s · Cache 98% │ [cmp:1]
+Context ███░░░░░░░ 34% (162k/475k) │ 5h: 76% left (3h15m) | 7d: 42% left (4d7h · ~0% 1d23h) │ cost $0.42
+Tools ◐1/3 │ ✓ Skills (2/4) │ ◐ MCPs (2/3) │ Agents (◐1/2)
+◐ exec(pnpm verify) | ✓ apply_patch(src/domain/quota.ts) 300ms | ✓ exec(src/render/ansi.ts) 800ms
+Skills (4): $codebase-design ×2, $tdd, codex-hud, security-and-hardening
+MCPs (3): ◐ context7:query-docs | ✓ github:get_pr | ○ sqlite
+Agents: ◐ security_audit:reviewer (gpt-5.3-codex) | ✓ test_runner:verifier (gpt-5.3-codex)
 ```
 
-- **身份与仓库（`identity`）** — 模型名、推理档位、`Fast` 加速标识（自动隐藏默认 `normal`）、协作模式及无锁 Git 脏状态（`分支 +暂存 ~修改 ?未跟踪 ^领先 v落后`）
-- **用量与遥测（`usage`）** — 随占用变色的有效上下文预算（`used/effectiveWindow`）、5h/7d 剩余配额与 DST 安全的本地重置时间（当日 `(resets HH:MM)`、跨日 `(resets MM-DD HH:MM)`、已过期 `(reset)`）、宿主上报的会话费用（支持离线美元/人民币换算）、单轮缓存命中率（`cache:` 及骤降告警）、上轮首字延迟（`ttft`）、模型解码速度（`tps`，每秒输出 token 数）与状态徽章（`[! Approval]`、`[cmp:N]`、`[cache -Npp]`、`[sessions:N]`）
-- **活动摘要（`activity`）** — 对称的 `已调用/总量` 计数与按「运行中优先 → 调用次数降序」排列的内联名称：按工具名聚合频次的 `tools`（`*exec x2, apply_patch`）、已调用 `skills`（`skills:2/39 (codebase-design x2, tdd)`）、已调用 `mcps`（`mcps:2/5 (*context7, github)`）及 `agents`（`agents:*1/2`）；每类带 12 项安全防爆上限，零调用时仅保留计数不占空间
-- **明细行（`tools`、`skills`、`mcps`、`agents`）** — 伴随 ANSI 模式下按宽度紧凑排布具体工具目标、显式（`$`）/隐式（`~`）/已加载 Skills、已挂载（`○`）与已调用（`▸`/`✓`/`✗`）MCP 以及子代理状态，溢出自动折叠为可点击 OSC 8 `+N more`
+- **身份与遥测（`identity`）** — 带推理档位图标（`◔ low` / `◑ medium` / `◕ high` / `● xhigh` / `✦ max`）与 `Fast` 标识的模型胶囊、工作区目录名与无锁 Git 紧凑状态（`codex-hud git:(main +!?$ ↑1)`，含 `=+!->?$` 脏/stash 标与 `↑↓`）、会话已持续耗时（`◷ 15m` / `◷ 10h 35m`）、模型解码速度（`52.4 token/s`）、上轮首字延迟（`TTFT 2.5s`）、单轮缓存命中率（`Cache 98%` 及骤降 `!` 告警）与状态徽章（`[! Approval]`、`[cmp:N]`、`[! Cache -Npp]`）
+- **用量（`usage`）** — 随占用变色的 10 格上下文进度条（`Context ███░░░░░░░ 34% (162k/475k)`）、5h/7d 剩余配额倒计时与超速耗尽预测（`5h: 76% left (3h15m) | 7d: 42% left (4d7h · ~0% 1d23h)`，已过期显示 `(reset)`，满额 `100%` 自动省略括号）及宿主上报的会话费用（支持离线美元/人民币换算）
+- **活动摘要（`activity`）** — 状态图标（`◐` 运行中 / `✓` 完成 / `✗` 失败）与 `×N` 调用频次：`◐ exec ×2 | ✓ apply_patch ×1`、对称 `已调用/总量` Skills（`✓ Skills (2/4): codebase-design ×2, tdd`）、MCP（`◐ MCPs (2/3): ◐ context7, github`）与子代理；每类带 12 项安全防爆上限，零调用时仅保留紧凑计数
+- **明细行（`tools`、`skills`、`mcps`、`agents`）** — 伴随 ANSI 模式下按宽度紧凑排布具体工具目标、显式（`$`）/隐式（`~`）/已加载 Skills、已挂载（`○`）与已调用（`◐`/`✓`/`✗`）MCP 以及子代理状态，溢出自动折叠为可点击 OSC 8 `+N more`
 
 ### 展示预设
 
@@ -65,22 +67,23 @@ agents ▸ security_audit:reviewer (gpt-5.3-codex) · ✓ test_runner:verifier (
 | :--- | :--- | :--- | :--- | :--- |
 | `full` *(默认)* | 原生 MCP / 宽屏 | `identity`、`usage`、`activity`、`tools`、`skills`、`mcps`、`agents` | 全部开启 | 完整遥测与活动展示 |
 | `compact` | 中等宽度终端 | `identity`、`usage`、`activity` | 全部开启 | 紧凑摘要行，行内直接展开已调用工具/Skill/MCP 名称 |
-| `agents` | 多智能体协作 | `identity`、`usage`、`agents`、`tools`、`mcps` | `model`、`git`、`context`、`quota`、`perf`、`badges` | 突出子代理、工具与 MCP 调用 |
-| `minimal` | 窄屏终端 | `identity`、`usage` | `model`、`context`、`quota`、`badges` | 仅模型、上下文、配额与告警徽章 |
+| `agents` | 多智能体协作 | `identity`、`usage`、`agents`、`tools`、`mcps` | `model`、`git`、`duration`、`perf`、`badges`、`context`、`quota` | 突出子代理、工具与 MCP 调用 |
+| `minimal` | 窄屏终端 | `identity`、`usage` | `model`、`duration`、`badges`、`context`、`quota` | 仅模型、耗时、上下文、配额与告警徽章 |
 | `zen` | 极简专注 | `usage` | `context`、`quota` | 仅上下文与配额（自动跳过 Git 与 Hooks 采集器） |
-| `supplement` | 外置模式默认 | `identity`、`usage`、`activity`、`tools`、`skills`、`mcps`、`agents` | `git`、`quota`、`perf`、`badges` | 仅补充官方内置底栏缺失指标 |
+| `supplement` | 外置模式默认 | `identity`、`usage`、`activity`、`tools`、`skills`、`mcps`、`agents` | `git`、`duration`、`perf`、`badges`、`quota` | 仅补充官方内置底栏缺失指标 |
 
 <details>
 <summary><strong>指标保真度与诚实降级</strong></summary>
 
 | 指标 | 主数据源 | 保真度 | 降级策略 |
 | :--- | :--- | :---: | :--- |
-| **5h / 7d 剩余与重置时间** | MCP `StatuslineState` / Rollout `token_count`（`limit_id="codex"`） | **Exact** | 按精确分钟显示本地 `(resets HH:MM)` / `(resets MM-DD HH:MM)`，已过期显示 `(reset)`；首轮前跨最新 rollout 回退并标陈旧；API Key 无窗口时自动隐藏 |
+| **5h / 7d 配额与耗尽预测** | MCP `StatuslineState` / Rollout `token_count`（`limit_id="codex"`） | **Exact**（余量与倒计时）/ **Forecast**（`~0% ETA`） | 展示重置倒计时（`3h51m`、`4d7h`），当预测消耗超 `1.05x` 时追加 `· ~0% ETA`（含初期平滑防抖），已过期标 `(reset)`，满额 `100%` 省略括号；API Key 无窗口时自动隐藏 |
+| **会话持续耗时（`◷`）** | Rollout 文件头 `session_meta.timestamp`（回退：文件名 / SQLite `created_at` / MCP 首次见到时间） | **Exact** | 直接复用已读取的 4 KiB 文件头缓存解析（超大 `>4 MiB` rollout 亦零额外磁盘 I/O） |
 | **Context 占用与压缩** | MCP `StatuslineState` / Rollout `token_usage_record` + `token_count` | **Exact** | 屏蔽 `compacted` 后 `input_tokens = 0` 哨兵帧，杜绝 `0%` 闪烁 |
 | **分类 Context Breakdown** | Codex 本地协议未拆分 | **Unavailable** | 诚实省略，绝不虚构分类占比 |
 | **Cache% 与异常告警** | Rollout 单轮用量（MCP 累计值仅作冷启动回退） | **Exact** | 仅在同模型连续 `>=10k` 输入且 5 分钟内跌幅 `>25pp` 时告警；跨压缩与累计值不触发 |
 | **上轮 TTFT** | Rollout `task_complete.time_to_first_token_ms` | **Exact（上轮）** | 测至首个非 reasoning 输出 token；不提供盘中流式 TTFT |
-| **解码速率（`tps`）** | Rollout `item_completed(AgentMessage)` | **Approx（可见文本）** | 强制 `dur_ms >= 200 && tokens >= 16` 屏蔽 1ms flush 极值 |
+| **解码速率（`token/s`）** | Rollout `item_completed(AgentMessage)` | **Approx（可见文本）** | 强制 `dur_ms >= 200 && tokens >= 16` 屏蔽 1ms flush 极值 |
 | **Tools / MCPs / Skills / Agents** | Rollout 流式事件 + 可选异步 Hook | **Exact**（显式 `$skill`）/ **Approx**（隐式读 `SKILL.md`） | 严禁仅凭 `thread_spawn_edges.status = 'open'` 误判运行中 |
 | **费用（Cost / Credits）** | 仅 MCP `StatuslineState.thread.usage.cost` | **Exact（宿主上报）** | 无内置静态价目表；支持按 `usdToCnyRate` 离线换算人民币 |
 | **`! Approval` 审批提示** | 可选 `PermissionRequest` Hook | **Hooks-Only** | `PostToolUse` / `Stop` / `Interrupt` / `SessionEnd` 自动清除防卡死 |
@@ -196,7 +199,7 @@ codex-hud configure --fields
 
 # 切换预设或修改单项配置（--set 可重复传入）
 codex-hud configure --preset compact
-codex-hud configure --set lines=identity,usage,activity --set segments=model,git,context,quota,perf,badges
+codex-hud configure --set lines=identity,usage,activity --set segments=model,git,duration,perf,badges,context,quota
 codex-hud configure --set costCurrency=cny --set usdToCnyRate=7.25
 codex-hud configure --set narrowBreakpoint=90 --set maxItemsPerLine=6
 
@@ -211,7 +214,7 @@ codex-hud configure --reset
 | :--- | :--- | :---: | :--- |
 | `preset` | `full` \| `compact` \| `agents` \| `minimal` \| `zen` \| `supplement` | `full` | 基础布局预设，用于初始化 `lines` 与 `segments`。 |
 | `lines` | `identity`、`usage`、`activity`、`tools`、`skills`、`mcps`、`agents` 的有序列表 | `full` 行序列 | 启用的行模块与渲染顺序；宽度低于 `narrowBreakpoint` 时自动收束为前 3 行。 |
-| `segments` | `model`、`git`、`context`、`quota`、`cost`、`perf`、`badges` 的有序列表 | 全部开启 | 控制 `identity` 与 `usage` 中的行内片段开关。 |
+| `segments` | `model`、`git`、`duration`、`perf`、`badges`、`context`、`quota`、`cost` 的有序列表 | 全部开启 | 控制 `identity` 与 `usage` 中的行内片段开关。 |
 | `colorMode` | `auto` \| `truecolor` \| `ansi16` \| `none` | `auto` | 终端色彩模式（自动遵循 `NO_COLOR` 与 `TERM=dumb`）。 |
 | `showTitle` | `boolean` | `true` | 是否在检查器与 Markdown 快照中显示净化后的会话标题。 |
 | `osc8Links` | `boolean` | `true` | 是否在外置 ANSI 终端输出 OSC 8 可点击文件链接（SSH / `NO_COLOR` 下自动关闭）。 |
@@ -296,7 +299,7 @@ pnpm install --frozen-lockfile
 pnpm check:fast          # 快速代码检查、格式校验与 14 项架构/安全门禁
 pnpm verify              # 全量检查、类型校验、门禁、构建、产物核验与测试套件
 pnpm preview:svg         # 重新生成确定性的 assets/preview.svg
-pnpm release verify-tag v0.2.0
+pnpm release verify-tag v0.3.0
 ```
 
 `pnpm verify` 依次执行 `oxlint --type-aware --deny-warnings`、`oxfmt --check`、`tsc --noEmit`、`scripts/validate-all.mts`（14 项结构与安全 AST 门禁）、Vite 8 + Rolldown 构建、`dist:check` 以及隔离环境的 `node --test` 套件（零警告门禁）。

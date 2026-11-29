@@ -6,9 +6,16 @@ import { applyConfigSetAssignment, createDefaultHudConfig, parseHudConfig, resol
 import { isSemverAtLeast } from '../guards.ts';
 import { formatHookCommand, isOwnedHookCommand, unwrapHookCommandScriptPath } from '../hook-ownership.ts';
 import { isAllowedCodexRelativePath } from '../path-policy.ts';
-import { resolveQuotaState } from '../quota.ts';
+import { formatRemainingQuotaPct, resolveQuotaState } from '../quota.ts';
 import { createEmptySessionState } from '../session-state.ts';
-import { computeDecodeTokensPerSec, resolveCacheTelemetry } from '../telemetry.ts';
+import {
+  computeDecodeTokensPerSec,
+  formatQuotaCountdown,
+  formatSessionElapsed,
+  formatTpsText,
+  formatTtftMs,
+  resolveCacheTelemetry,
+} from '../telemetry.ts';
 import { escapeTmuxText, sanitizeTerminalText } from '../text.ts';
 import { buildSnapshotViewModel } from '../view-model.ts';
 
@@ -81,15 +88,14 @@ void describe('domain core algorithms', () => {
     assert.equal(minimalEff.requiredCollectors.has('hooks'), true);
   });
 
-  void it('formats quota reset labels at exact local minute without rounding across midnight', () => {
+  void it('computes quota countdowns and depletion pace forecasts accurately across 5h and 7d windows', () => {
     const nowMs = Date.parse('2026-11-28T12:00:00.000Z');
-    const exactMidnightEdgeSec = Date.parse('2026-11-28T23:59:45.000Z') / 1000;
-    const nextDayEarlySec = Date.parse('2026-11-29T00:00:29.000Z') / 1000;
+    const nowSec = nowMs / 1000;
     const resolved = resolveQuotaState(
       {
         limitId: 'codex',
-        primary: { usedPercent: 60, windowMinutes: 300, resetsAtSec: exactMidnightEdgeSec },
-        secondary: { usedPercent: 40, windowMinutes: 10_080, resetsAtSec: nextDayEarlySec },
+        primary: { usedPercent: 42, windowMinutes: 300, resetsAtSec: nowSec + 13_860 }, // 3h51m left, 1h09m elapsed
+        secondary: { usedPercent: 58, windowMinutes: 10_080, resetsAtSec: nowSec + 370_800 }, // 4d7h left
         observedAtMs: nowMs - 5000,
         isCrossSessionFallback: false,
       },
@@ -97,48 +103,27 @@ void describe('domain core algorithms', () => {
       1800,
     );
     assert.ok(resolved !== null);
-    assert.equal(resolved.windows[0]?.remainingPercent, 40);
-    assert.equal(resolved.windows[0]?.resetLabel, '23:59');
-    assert.equal(resolved.windows[0]?.windowExpired, false);
-    assert.equal(resolved.windows[1]?.resetLabel, '11-29 00:00');
+    const w5h = resolved.windows[0];
+    const w7d = resolved.windows[1];
+    assert.ok(w5h !== undefined && w7d !== undefined);
+    assert.equal(w5h.remainingPercent, 58);
+    assert.equal(w5h.remainingSeconds, 13_860);
+    assert.equal(formatQuotaCountdown(w5h.remainingSeconds!), '3h51m');
+    assert.equal(w5h.pace?.status, 'depleting');
+    assert.ok(w5h.pace?.etaToZeroSec !== null && w5h.pace.etaToZeroSec > 0);
+
+    assert.equal(w7d.remainingPercent, 42);
+    assert.equal(w7d.remainingSeconds, 370_800);
+    assert.equal(formatQuotaCountdown(w7d.remainingSeconds!), '4d7h');
+    assert.equal(w7d.pace?.status, 'depleting');
+    assert.equal(formatQuotaCountdown(w7d.pace!.etaToZeroSec!), '1d23h');
+
+    assert.deepEqual(formatRemainingQuotaPct(100), { text: '100%', isFull: true });
+    assert.deepEqual(formatRemainingQuotaPct(99.4), { text: '99%', isFull: false });
+    assert.deepEqual(formatRemainingQuotaPct(0.4), { text: '<1%', isFull: false });
   });
 
-  void it('formats quota reset labels across positive offsets and DST transitions', () => {
-    const nowMs = Date.parse('2026-11-28T12:00:00.000Z');
-    const nowSec = nowMs / 1000;
-    const resolvedCst = resolveQuotaState(
-      {
-        limitId: 'codex',
-        primary: { usedPercent: 20, windowMinutes: 300, resetsAtSec: nowSec + 11_700 },
-        secondary: { usedPercent: 50, windowMinutes: 10_080, resetsAtSec: nowSec + 312_000 },
-        observedAtMs: nowMs - 1000,
-        isCrossSessionFallback: false,
-      },
-      nowMs,
-      1800,
-      () => 480,
-    );
-    assert.equal(resolvedCst?.windows[0]?.resetLabel, '23:15');
-    assert.equal(resolvedCst?.windows[1]?.resetLabel, '12-02 10:40');
-
-    const dstNowMs = Date.parse('2026-11-01T01:30:00.000Z');
-    const dstResetSec = Date.parse('2026-11-01T07:30:00.000Z') / 1000;
-    const resolvedDst = resolveQuotaState(
-      {
-        limitId: 'codex',
-        primary: { usedPercent: 10, windowMinutes: 300, resetsAtSec: dstResetSec },
-        secondary: null,
-        observedAtMs: dstNowMs,
-        isCrossSessionFallback: false,
-      },
-      dstNowMs,
-      1800,
-      (atMs) => (atMs < Date.parse('2026-11-01T06:00:00.000Z') ? -240 : -300),
-    );
-    assert.equal(resolvedDst?.windows[0]?.resetLabel, '11-01 02:30');
-  });
-
-  void it('marks expired quota windows and omits reset label when resetsAtSec is missing or out of bounds', () => {
+  void it('marks expired quota windows and omits countdown/pace when resetsAtSec is missing or expired', () => {
     const nowMs = Date.parse('2026-11-28T12:00:00.000Z');
     const nowSec = nowMs / 1000;
     const resolved = resolveQuotaState(
@@ -153,9 +138,54 @@ void describe('domain core algorithms', () => {
       1800,
     );
     assert.equal(resolved?.windows[0]?.windowExpired, true);
-    assert.equal(resolved?.windows[0]?.resetLabel, null);
+    assert.equal(resolved?.windows[0]?.remainingSeconds, 0);
+    assert.equal(resolved?.windows[0]?.pace, null);
     assert.equal(resolved?.windows[1]?.windowExpired, false);
-    assert.equal(resolved?.windows[1]?.resetLabel, null);
+    assert.equal(resolved?.windows[1]?.remainingSeconds, null);
+    assert.equal(resolved?.windows[1]?.pace, null);
+  });
+
+  void it('formats session elapsed time, token/s, TTFT, and compact git status flags', () => {
+    assert.equal(formatSessionElapsed(15), '<1m');
+    assert.equal(formatSessionElapsed(120), '2m');
+    assert.equal(formatSessionElapsed(10 * 3600 + 35 * 60), '10h 35m');
+    assert.equal(formatSessionElapsed(2 * 86400 + 4 * 3600), '2d 4h');
+    assert.equal(formatTpsText(284.4), '284 token/s');
+    assert.equal(formatTpsText(51.1), '51.1 token/s');
+    assert.equal(formatTpsText(50.0), '50 token/s');
+    assert.equal(formatTtftMs(850), '850ms');
+    assert.equal(formatTtftMs(2450), '2.5s');
+    assert.equal(formatTtftMs(2000), '2s');
+
+    const cfg = resolveEffectiveConfig(createDefaultHudConfig('full'));
+    const vm = buildSnapshotViewModel(
+      {
+        ...createEmptySessionState('mcp'),
+        cwd: '/work/codex-hud',
+        sessionStartedAtMs: 1_000_000,
+        git: {
+          branch: 'fix/test',
+          detached: false,
+          dirty: true,
+          staged: 1,
+          unstaged: 2,
+          untracked: 1,
+          deleted: 0,
+          renamed: 0,
+          conflicted: 0,
+          stash: 1,
+          ahead: 2,
+          behind: 1,
+        },
+      },
+      cfg,
+      1_000_000 + 125_000,
+    );
+    assert.equal(vm.cwdBasename, 'codex-hud');
+    assert.equal(vm.elapsedSeconds, 125);
+    assert.equal(vm.git?.flags, '+!?$');
+    assert.equal(vm.git?.aheadBehind, '↑2↓1');
+    assert.equal(vm.git?.summary, 'fix/test +!?$ ↑2↓1');
   });
 
   void it('detects single-request cache anomalies while suppressing compaction and cumulative fallback', () => {

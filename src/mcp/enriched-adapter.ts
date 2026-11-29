@@ -57,6 +57,7 @@ function mergeMcpAndEnrichmentState(mcpState: SessionState, enrichment: SessionS
     loadedMcpServers: enrichment.loadedMcpServers,
     loadedSkills: enrichment.loadedSkills,
     pendingApproval: enrichment.pendingApproval,
+    sessionStartedAtMs: enrichment.sessionStartedAtMs ?? mcpState.sessionStartedAtMs,
   };
 }
 

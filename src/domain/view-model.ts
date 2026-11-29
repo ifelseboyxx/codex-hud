@@ -1,5 +1,6 @@
 import { aggregateSessionActivity, type AggregatedActivity } from './activity.ts';
-import { resolveQuotaState, type ResolvedQuotaState, type TimezoneOffsetResolver } from './quota.ts';
+import { isFiniteNum } from './guards.ts';
+import { resolveQuotaState, type ResolvedQuotaState } from './quota.ts';
 import type { EffectiveConfig, InlineSegmentId, LineModuleId } from './schema.ts';
 import type { AgentRunState, SessionSource, SessionState } from './session-state.ts';
 import {
@@ -37,13 +38,21 @@ export interface ResolvedGitInfo {
   readonly staged: number;
   readonly unstaged: number;
   readonly untracked: number;
+  readonly deleted: number;
+  readonly renamed: number;
+  readonly conflicted: number;
+  readonly stash: number;
   readonly ahead: number;
   readonly behind: number;
+  readonly flags: string;
+  readonly aheadBehind: string;
   readonly summary: string;
 }
 
 export interface SnapshotViewModel {
   readonly generatedAtMs: number;
+  readonly sessionStartedAtMs: number | null;
+  readonly elapsedSeconds: number | null;
   readonly source: SessionSource;
   readonly cliVersion: string | null;
   readonly threadId: string | null;
@@ -92,21 +101,52 @@ function resolveGitInfo(raw: SessionState['git']): ResolvedGitInfo | null {
   const staged = Math.max(0, Math.floor(raw.staged));
   const unstaged = Math.max(0, Math.floor(raw.unstaged));
   const untracked = Math.max(0, Math.floor(raw.untracked));
+  const deleted = Math.max(0, Math.floor(raw.deleted));
+  const renamed = Math.max(0, Math.floor(raw.renamed));
+  const conflicted = Math.max(0, Math.floor(raw.conflicted));
+  const stash = Math.max(0, Math.floor(raw.stash));
   const ahead = Math.max(0, Math.floor(raw.ahead));
   const behind = Math.max(0, Math.floor(raw.behind));
-  const dirty = raw.dirty || staged > 0 || unstaged > 0 || untracked > 0;
+  const dirty =
+    raw.dirty || staged > 0 || unstaged > 0 || deleted > 0 || renamed > 0 || untracked > 0 || conflicted > 0;
 
-  const flags: string[] = [];
-  if (staged > 0) flags.push(`+${staged}`);
-  if (unstaged > 0) flags.push(`~${unstaged}`);
-  if (untracked > 0) flags.push(`?${untracked}`);
-  if (dirty && flags.length === 0) flags.push('*');
-  if (ahead > 0) flags.push(`^${ahead}`);
-  if (behind > 0) flags.push(`v${behind}`);
+  let flags = '';
+  if (conflicted > 0) flags += '=';
+  if (staged > 0) flags += '+';
+  if (unstaged > 0) flags += '!';
+  if (deleted > 0) flags += '-';
+  if (renamed > 0) flags += '>';
+  if (untracked > 0) flags += '?';
+  if (stash > 0) flags += '$';
+
+  let aheadBehind = '';
+  if (ahead > 0) aheadBehind += `↑${ahead}`;
+  if (behind > 0) aheadBehind += `↓${behind}`;
+
+  const suffixParts: string[] = [];
+  if (flags.length > 0) suffixParts.push(flags);
+  if (aheadBehind.length > 0) suffixParts.push(aheadBehind);
 
   const prefix = raw.detached ? `@${branch}` : branch;
-  const summary = flags.length > 0 ? `${prefix} ${flags.join(' ')}` : prefix;
-  return { branch, detached: raw.detached, dirty, staged, unstaged, untracked, ahead, behind, summary };
+  const innerSuffix = suffixParts.length > 0 ? ` ${suffixParts.join(' ')}` : dirty ? '*' : '';
+  const summary = `${prefix}${innerSuffix}`;
+  return {
+    branch,
+    detached: raw.detached,
+    dirty,
+    staged,
+    unstaged,
+    untracked,
+    deleted,
+    renamed,
+    conflicted,
+    stash,
+    ahead,
+    behind,
+    flags,
+    aheadBehind,
+    summary,
+  };
 }
 
 function buildBadges(
@@ -155,18 +195,9 @@ function buildBadges(
   return badges;
 }
 
-export interface SnapshotViewModelOptions {
-  readonly utcOffsetMinutes?: TimezoneOffsetResolver;
-}
-
-export function buildSnapshotViewModel(
-  state: SessionState,
-  config: EffectiveConfig,
-  nowMs: number,
-  options: SnapshotViewModelOptions = {},
-): SnapshotViewModel {
+export function buildSnapshotViewModel(state: SessionState, config: EffectiveConfig, nowMs: number): SnapshotViewModel {
   const context = resolveContextTelemetry(state.context);
-  const quota = resolveQuotaState(state.rateLimits, nowMs, config.staleAfterSec, options.utcOffsetMinutes);
+  const quota = resolveQuotaState(state.rateLimits, nowMs, config.staleAfterSec);
   const performance = resolvePerformanceTelemetry(
     state.performance,
     state.latestRequestUsage,
@@ -197,8 +228,15 @@ export function buildSnapshotViewModel(
       ? truncatePlainChars(state.collaborationMode, 20)
       : null;
 
+  const sessionStartedAtMs =
+    isFiniteNum(state.sessionStartedAtMs) && state.sessionStartedAtMs > 0 ? Math.floor(state.sessionStartedAtMs) : null;
+  const elapsedSeconds =
+    sessionStartedAtMs !== null ? Math.max(0, Math.floor((nowMs - sessionStartedAtMs) / 1000)) : null;
+
   return {
     generatedAtMs: Math.floor(nowMs),
+    sessionStartedAtMs,
+    elapsedSeconds,
     source: state.source,
     cliVersion: state.cliVersion !== null ? truncatePlainChars(state.cliVersion, 32) : null,
     threadId: state.threadId !== null ? truncatePlainChars(state.threadId, 64) : null,

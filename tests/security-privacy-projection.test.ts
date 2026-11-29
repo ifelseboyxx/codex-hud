@@ -206,7 +206,7 @@ void describe('security: T-03 privacy projection across rollout, hook-ingest, ca
       // Positive control: metrics and approval badge extracted accurately.
       assert.ok(barOut.includes('gpt-5.3-codex'));
       assert.ok(barOut.includes('! Approval (exec)'));
-      assert.ok(barOut.includes('5h 85%'));
+      assert.ok(barOut.includes('5h: 85%'));
       assert.ok(mdOut.includes('$tdd') || mdOut.includes('`tdd`'));
 
       // Interrupt hook clears pending approval so badge never sticks.
