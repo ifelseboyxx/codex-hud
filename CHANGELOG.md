@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.4.0] - 2026-12-01
+
+### Added
+
+- **Dynamic 2-4 Row Semantic Layout (`codex-cli 0.171-0.173` v1)**: Updated `renderMcpUiTree` baseline v1 to emit a root nested `{ type: "text", children }` container with `'\n'` hard line breaks and `' │ '` separators (zero nested `row`), collapsing cleanly to 2 rows when idle and hard-capping at Codex CLI's 4-row `FooterLayout` budget (`capStatuslineRows`).
+- **Attention-Weighted Activity & Failure Tracking**: Added `ActivitySummary.agentsFailed`, prioritized tool frequency ordering (`running -> failed -> totalCount -> lastAtMs -> name`), and sorted active extension categories by attention weight (`running + failure -> running -> failure -> completed`, breaking ties `Agents > Skills > MCPs`).
+
+### Changed
+
+- **Active-Only Statusline Counts & Zero-Call Hiding**: Statusline surfaces (`S1 MCP UiTree`, `S2 compact`, `S3 tmux`) hide idle zero-call Skills and MCP servers and display active-only counts (`✓ Skills (1): code-review`, `◐ MCPs (1): ...`), while `S4 Inspector` and `S5 Markdown` retain full loaded/mounted inventory (`invoked/total`).
+- **v2 Multi-Row Budget Lock & `S2 compact` Parity**: Locked v2 (`codex-cli >= 0.174.0`) multi-row `col` children to `wrap: "nowrap"` so narrow terminals never wrap earlier rows and push row 4 off the footer (single-row presets such as `zen` keep `wrap: "wrap"`); split `S2 compact` activity output into dedicated tool and extension rows (`renderActivityLines`) aligned with `S1`.
+- **Unified Left-Aligned Status Icons & Color Parity**: Standardized category prefixes (`◐`, `✗`, `✓`) across ANSI, tmux, and `UiTree`, aligned `UiTree` category header color priority (`running -> yellow` before `failure -> red`) with ANSI, and extracted `src/render/surfaces/mcp-uitree-activity.ts` to keep rendering modules under the 500-line ceiling.
+
+### Fixed
+
+- **MCP Plain Summary, `agents` Preset & Cap Boundary**: Forwarded `MAX_PLAIN_SUMMARY_INLINE_ITEMS` (`12`) through `renderPlainStatuslineSummary` (`tools/call`) to both activity rows and detail lines (including the `agents` preset), aligned `buildDetailLineChildren('tools')` frequency aggregation with `S3 tmux`, and trimmed dangling trailing `'\n'` leaves when `sanitizeNode` truncates under Codex decode caps.
+
 ## [v0.3.1] - 2026-11-29
 
 ### Fixed
