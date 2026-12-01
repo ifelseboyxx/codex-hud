@@ -3,10 +3,14 @@ import { type AnsiPalette, truncateToWidth, visibleLen } from '../ansi.ts';
 import { wrapOsc8Link } from '../file-link.ts';
 import { resolveLineBudget } from '../pack-line.ts';
 
-const MAX_INLINE_ACTIVITY_NAMES = 12;
+export const MAX_PLAIN_SUMMARY_INLINE_ITEMS: number = 12;
 
 export interface ActivityLineRenderOptions {
   readonly snapshotUri?: string | null;
+}
+
+export interface ActivitySummaryOptions {
+  readonly maxInlineItems?: number;
 }
 
 export interface ActivityToolBadge {
@@ -21,10 +25,9 @@ export interface ActivitySummaryCategory {
   readonly header: string;
   readonly detailList: string | null;
   readonly toolBadges: readonly ActivityToolBadge[];
-  readonly namedItems: readonly { readonly text: string; readonly status: 'running' | 'failed' | 'completed' }[];
   readonly overflowCount: number;
+  readonly displayCount: number;
   readonly hasRunning: boolean;
-  readonly hasActive: boolean;
   readonly hasFailure: boolean;
 }
 
@@ -43,22 +46,43 @@ function formatToolBadgePlain(item: ActivityToolBadge): string {
   return `${icon} ${item.name}${countPart}${failPart}`;
 }
 
-function formatBoundedInlineEntries(entries: readonly string[]): {
+function formatBoundedInlineEntries(
+  entries: readonly string[],
+  maxItems: number,
+): {
   readonly detailList: string | null;
   readonly overflowCount: number;
 } {
   if (entries.length === 0) return { detailList: null, overflowCount: 0 };
-  if (entries.length <= MAX_INLINE_ACTIVITY_NAMES) {
+  if (entries.length <= maxItems) {
     return { detailList: entries.join(', '), overflowCount: 0 };
   }
-  const shown = entries.slice(0, MAX_INLINE_ACTIVITY_NAMES);
-  const overflowCount = entries.length - MAX_INLINE_ACTIVITY_NAMES;
+  const shown = entries.slice(0, maxItems);
+  const overflowCount = entries.length - maxItems;
   return { detailList: `${shown.join(', ')}, (+${overflowCount})`, overflowCount };
 }
 
-export function buildActivitySummaryCategories(vm: SnapshotViewModel): ActivitySummaryCategory[] {
+function extCategoryAttentionRank(cat: ActivitySummaryCategory): number {
+  if (cat.hasRunning && cat.hasFailure) return 0;
+  if (cat.hasRunning) return 1;
+  if (cat.hasFailure) return 2;
+  return 3;
+}
+
+function extCategoryBaseRank(kind: ActivitySummaryCategory['kind']): number {
+  if (kind === 'agents') return 0;
+  if (kind === 'skills') return 1;
+  return 2;
+}
+
+export function buildActivitySummaryCategories(
+  vm: SnapshotViewModel,
+  options: ActivitySummaryOptions = {},
+): ActivitySummaryCategory[] {
   const s = vm.activity.summary;
+  const maxItems = Math.max(1, options.maxInlineItems ?? vm.config.maxItemsPerLine);
   const categories: ActivitySummaryCategory[] = [];
+  const extCategories: ActivitySummaryCategory[] = [];
 
   const totalTools = s.toolsRunning + s.toolsCompleted + s.toolsFailed;
   if (totalTools > 0) {
@@ -68,7 +92,7 @@ export function buildActivitySummaryCategories(vm: SnapshotViewModel): ActivityS
       failedCount: item.failedCount,
       status: item.runningCount > 0 ? 'running' : item.failedCount > 0 ? 'failed' : 'completed',
     }));
-    const shownBadges = allBadges.slice(0, MAX_INLINE_ACTIVITY_NAMES);
+    const shownBadges = allBadges.slice(0, maxItems);
     const overflowCount = Math.max(0, allBadges.length - shownBadges.length);
     const plainParts = shownBadges.map(formatToolBadgePlain);
     if (overflowCount > 0) plainParts.push(`(+${overflowCount})`);
@@ -79,84 +103,81 @@ export function buildActivitySummaryCategories(vm: SnapshotViewModel): ActivityS
       header: `tools:${runTag}${totalTools}${failTag}`,
       detailList: plainParts.length > 0 ? plainParts.join(' | ') : null,
       toolBadges: shownBadges,
-      namedItems: [],
       overflowCount,
+      displayCount: totalTools,
       hasRunning: s.toolsRunning > 0,
-      hasActive: true,
       hasFailure: s.toolsFailed > 0,
-    });
-  }
-
-  if (s.skillsLoaded > 0 || s.skillsInvoked > 0) {
-    const invokedSkills = vm.activity.skills.filter((item) => item.invokedCount > 0);
-    const allNamed = invokedSkills.map((item) => ({
-      text: `${item.name}${item.invokedCount > 1 ? ` ×${item.invokedCount}` : ''}`,
-      status: 'completed' as const,
-    }));
-    const { detailList, overflowCount } = formatBoundedInlineEntries(allNamed.map((n) => n.text));
-    const countLabel = formatInvokedTotal(s.skillsInvoked, s.skillsLoaded);
-    categories.push({
-      kind: 'skills',
-      header: s.skillsInvoked > 0 ? `✓ Skills (${countLabel})` : `Skills (${countLabel})`,
-      detailList,
-      toolBadges: [],
-      namedItems: allNamed.slice(0, MAX_INLINE_ACTIVITY_NAMES),
-      overflowCount,
-      hasRunning: false,
-      hasActive: s.skillsInvoked > 0,
-      hasFailure: false,
-    });
-  }
-
-  if (s.mcpsMounted > 0 || s.mcpsInvoked > 0 || s.mcpsRunning > 0) {
-    const invokedMcps = vm.activity.mcps.filter((item) => item.callCount > 0);
-    const allNamed = invokedMcps.map((item) => {
-      const status: 'running' | 'failed' | 'completed' =
-        item.status === 'running' ? 'running' : item.failCount > 0 ? 'failed' : 'completed';
-      const prefix = status === 'running' ? '◐ ' : status === 'failed' ? '✗ ' : '';
-      const countPart = item.callCount > 1 ? ` ×${item.callCount}` : '';
-      return { text: `${prefix}${item.server}${countPart}`, status };
-    });
-    const { detailList, overflowCount } = formatBoundedInlineEntries(allNamed.map((n) => n.text));
-    const countLabel = formatInvokedTotal(s.mcpsInvoked, s.mcpsMounted);
-    const leadIcon = s.mcpsRunning > 0 ? '◐ ' : s.mcpsFailed > 0 ? '✗ ' : s.mcpsInvoked > 0 ? '✓ ' : '';
-    const failTag = s.mcpsFailed > 0 ? ` !${s.mcpsFailed}` : '';
-    categories.push({
-      kind: 'mcps',
-      header: `${leadIcon}MCPs (${countLabel})${failTag}`,
-      detailList,
-      toolBadges: [],
-      namedItems: allNamed.slice(0, MAX_INLINE_ACTIVITY_NAMES),
-      overflowCount,
-      hasRunning: s.mcpsRunning > 0,
-      hasActive: s.mcpsInvoked > 0,
-      hasFailure: s.mcpsFailed > 0,
     });
   }
 
   if (s.agentsTotal > 0) {
     const allNamed = vm.activity.agents.map((item) => {
-      const status: 'running' | 'failed' | 'completed' =
-        item.status === 'running' ? 'running' : item.status === 'failed' ? 'failed' : 'completed';
-      const icon = status === 'running' ? '◐' : status === 'failed' ? '✗' : '✓';
-      return { text: `${icon} ${item.name}`, status };
+      const icon = item.status === 'running' ? '◐' : item.status === 'failed' ? '✗' : '✓';
+      return `${icon} ${item.name}`;
     });
-    const { detailList, overflowCount } = formatBoundedInlineEntries(allNamed.map((n) => n.text));
-    const runTag = s.agentsRunning > 0 ? `◐${s.agentsRunning}/` : '';
-    categories.push({
+    const { detailList, overflowCount } = formatBoundedInlineEntries(allNamed, maxItems);
+    const leadIcon = s.agentsRunning > 0 ? '◐ ' : s.agentsFailed > 0 ? '✗ ' : '✓ ';
+    const countLabel = s.agentsRunning > 0 ? `${s.agentsRunning}/${s.agentsTotal}` : `${s.agentsTotal}`;
+    extCategories.push({
       kind: 'agents',
-      header: `Agents (${runTag}${s.agentsTotal})`,
+      header: `${leadIcon}Agents (${countLabel})`,
       detailList,
       toolBadges: [],
-      namedItems: allNamed.slice(0, MAX_INLINE_ACTIVITY_NAMES),
       overflowCount,
+      displayCount: s.agentsTotal,
       hasRunning: s.agentsRunning > 0,
-      hasActive: true,
+      hasFailure: s.agentsFailed > 0,
+    });
+  }
+
+  if (s.mcpsInvoked > 0 || s.mcpsRunning > 0) {
+    const invokedMcps = vm.activity.mcps.filter((item) => item.callCount > 0 || item.status === 'running');
+    const allNamed = invokedMcps.map((item) => {
+      const prefix = item.status === 'running' ? '◐ ' : item.failCount > 0 ? '✗ ' : '';
+      const countPart = item.callCount > 1 ? ` ×${item.callCount}` : '';
+      return `${prefix}${item.server}${countPart}`;
+    });
+    const { detailList, overflowCount } = formatBoundedInlineEntries(allNamed, maxItems);
+    const mcpCount = invokedMcps.length;
+    const leadIcon = s.mcpsRunning > 0 ? '◐ ' : s.mcpsFailed > 0 ? '✗ ' : '✓ ';
+    const failTag = s.mcpsFailed > 0 ? ` !${s.mcpsFailed}` : '';
+    extCategories.push({
+      kind: 'mcps',
+      header: `${leadIcon}MCPs (${mcpCount})${failTag}`,
+      detailList,
+      toolBadges: [],
+      overflowCount,
+      displayCount: mcpCount,
+      hasRunning: s.mcpsRunning > 0,
+      hasFailure: s.mcpsFailed > 0,
+    });
+  }
+
+  if (s.skillsInvoked > 0) {
+    const invokedSkills = vm.activity.skills.filter((item) => item.invokedCount > 0);
+    const allNamed = invokedSkills.map(
+      (item) => `${item.name}${item.invokedCount > 1 ? ` ×${item.invokedCount}` : ''}`,
+    );
+    const { detailList, overflowCount } = formatBoundedInlineEntries(allNamed, maxItems);
+    extCategories.push({
+      kind: 'skills',
+      header: `✓ Skills (${s.skillsInvoked})`,
+      detailList,
+      toolBadges: [],
+      overflowCount,
+      displayCount: s.skillsInvoked,
+      hasRunning: false,
       hasFailure: false,
     });
   }
 
-  return categories;
+  extCategories.sort((a, b) => {
+    const attDiff = extCategoryAttentionRank(a) - extCategoryAttentionRank(b);
+    if (attDiff !== 0) return attDiff;
+    return extCategoryBaseRank(a.kind) - extCategoryBaseRank(b.kind);
+  });
+
+  return [...categories, ...extCategories];
 }
 
 function formatAnsiToolBadge(item: ActivityToolBadge, p: AnsiPalette): string {
@@ -171,6 +192,12 @@ function formatAnsiToolBadge(item: ActivityToolBadge, p: AnsiPalette): string {
   return `${icon} ${nameCol}${item.name}${p.reset} ${p.gray}×${item.count}${p.reset}${failPart}`;
 }
 
+function formatAnsiLeadIcon(cat: ActivitySummaryCategory, palette: AnsiPalette): string {
+  if (cat.hasRunning) return `${palette.yellow}◐${palette.reset} `;
+  if (cat.hasFailure) return `${palette.red}✗${palette.reset} `;
+  return `${palette.green}✓${palette.reset} `;
+}
+
 function formatAnsiActivityCategory(cat: ActivitySummaryCategory, vm: SnapshotViewModel, palette: AnsiPalette): string {
   const inlineDetails = !vm.enabledLines.includes(cat.kind);
   const s = vm.activity.summary;
@@ -181,61 +208,77 @@ function formatAnsiActivityCategory(cat: ActivitySummaryCategory, vm: SnapshotVi
       if (cat.overflowCount > 0) rendered.push(`${palette.gray}(+${cat.overflowCount})${palette.reset}`);
       return rendered.join(` ${palette.gray}|${palette.reset} `);
     }
-    const totalTools = s.toolsRunning + s.toolsCompleted + s.toolsFailed;
     const runTag = s.toolsRunning > 0 ? `${palette.cyan}◐${s.toolsRunning}${palette.reset}/` : '';
     const failTag = s.toolsFailed > 0 ? ` ${palette.red}!${s.toolsFailed}${palette.reset}` : '';
-    return `${palette.gray}Tools${palette.reset} ${runTag}${palette.white}${totalTools}${palette.reset}${failTag}`;
+    return `${palette.gray}Tools${palette.reset} ${runTag}${palette.white}${cat.displayCount}${palette.reset}${failTag}`;
   }
+  const lead = formatAnsiLeadIcon(cat, palette);
   if (cat.kind === 'skills') {
-    const countLabel = formatInvokedTotal(s.skillsInvoked, s.skillsLoaded);
-    const lead = s.skillsInvoked > 0 ? `${palette.green}✓${palette.reset} ` : '';
-    const header = `${lead}${palette.white}Skills${palette.reset} ${palette.gray}(${countLabel})${palette.reset}`;
+    const header = `${lead}${palette.white}Skills${palette.reset} ${palette.gray}(${cat.displayCount})${palette.reset}`;
     if (inlineDetails && cat.detailList !== null) {
       return `${header}${palette.gray}:${palette.reset} ${palette.cyan}${cat.detailList}${palette.reset}`;
     }
     return header;
   }
   if (cat.kind === 'mcps') {
-    const countLabel = formatInvokedTotal(s.mcpsInvoked, s.mcpsMounted);
-    const lead =
-      s.mcpsRunning > 0
-        ? `${palette.yellow}◐${palette.reset} `
-        : s.mcpsFailed > 0
-          ? `${palette.red}✗${palette.reset} `
-          : s.mcpsInvoked > 0
-            ? `${palette.green}✓${palette.reset} `
-            : '';
     const failTag = s.mcpsFailed > 0 ? ` ${palette.red}!${s.mcpsFailed}${palette.reset}` : '';
-    const header = `${lead}${palette.white}MCPs${palette.reset} ${palette.gray}(${countLabel})${palette.reset}${failTag}`;
+    const header = `${lead}${palette.white}MCPs${palette.reset} ${palette.gray}(${cat.displayCount})${palette.reset}${failTag}`;
     if (inlineDetails && cat.detailList !== null) {
       return `${header}${palette.gray}:${palette.reset} ${palette.cyan}${cat.detailList}${palette.reset}`;
     }
     return header;
   }
-  const runTag = s.agentsRunning > 0 ? `${palette.magenta}◐${s.agentsRunning}${palette.reset}/` : '';
-  const header = `${palette.magenta}Agents${palette.reset} ${palette.gray}(${runTag}${palette.white}${s.agentsTotal}${palette.gray})${palette.reset}`;
+  const countPart =
+    s.agentsRunning > 0
+      ? `${palette.magenta}${s.agentsRunning}${palette.gray}/${palette.white}${cat.displayCount}`
+      : `${palette.white}${cat.displayCount}`;
+  const header = `${lead}${palette.magenta}Agents${palette.reset} ${palette.gray}(${countPart}${palette.gray})${palette.reset}`;
   if (inlineDetails && cat.detailList !== null) {
     return `${header}${palette.gray}:${palette.reset} ${palette.magenta}${cat.detailList}${palette.reset}`;
   }
   return header;
 }
 
-export function renderActivityLine(
+function attachSnapshotTail(
+  line: string,
+  snapshotUri: string | null | undefined,
+  budget: number,
+  p: AnsiPalette,
+): string {
+  if (!snapshotUri) return truncateToWidth(line, budget);
+  const tail = ` ${p.gray}· ${wrapOsc8Link('snapshot', snapshotUri)}${p.reset}`;
+  const next = visibleLen(line) + visibleLen(tail) <= budget ? `${line}${tail}` : line;
+  return truncateToWidth(next, budget);
+}
+
+export function renderActivityLines(
   vm: SnapshotViewModel,
   palette: AnsiPalette,
   options: ActivityLineRenderOptions = {},
-): string {
+): string[] {
   const categories = buildActivitySummaryCategories(vm);
-  if (categories.length === 0) return '';
-  const parts = categories.map((cat) => formatAnsiActivityCategory(cat, vm, palette));
+  if (categories.length === 0) return [];
   const sep = ` ${palette.gray}│${palette.reset} `;
-  let line = parts.join(sep);
   const budget = resolveLineBudget(vm.config.termWidth);
-  if (options.snapshotUri) {
-    const tail = ` ${palette.gray}· ${wrapOsc8Link('snapshot', options.snapshotUri)}${palette.reset}`;
-    if (visibleLen(line) + visibleLen(tail) <= budget) {
-      line += tail;
-    }
+  const hasInlineDetails = categories.some((cat) => !vm.enabledLines.includes(cat.kind));
+
+  if (!hasInlineDetails) {
+    const line = categories.map((cat) => formatAnsiActivityCategory(cat, vm, palette)).join(sep);
+    return [attachSnapshotTail(line, options.snapshotUri, budget, palette)];
   }
-  return truncateToWidth(line, budget);
+
+  const lines: string[] = [];
+  const toolsCat = categories.find((cat) => cat.kind === 'tools');
+  const extCats = categories.filter((cat) => cat.kind !== 'tools');
+  if (toolsCat !== undefined) {
+    lines.push(formatAnsiActivityCategory(toolsCat, vm, palette));
+  }
+  if (extCats.length > 0) {
+    lines.push(extCats.map((cat) => formatAnsiActivityCategory(cat, vm, palette)).join(sep));
+  }
+  return lines.map((line, idx) =>
+    idx === lines.length - 1
+      ? attachSnapshotTail(line, options.snapshotUri, budget, palette)
+      : truncateToWidth(line, budget),
+  );
 }

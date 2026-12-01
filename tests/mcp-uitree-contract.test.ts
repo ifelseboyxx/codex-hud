@@ -22,6 +22,15 @@ function assertNoZeroGapRow(node: UiTreeNode | null): void {
   for (const child of node.children) assertNoZeroGapRow(child);
 }
 
+function assertNoNestedRowInsideText(node: UiTreeNode | null, insideText: boolean = false): void {
+  if (node === null || typeof node === 'string' || node.type === 'badge') return;
+  if (node.type === 'row') {
+    assert.equal(insideText, false, 'v1 multi-line text root must not nest row nodes (breaks PreparedText lines)');
+  }
+  const nextInsideText = insideText || node.type === 'text' || node.type === 'link';
+  for (const child of node.children) assertNoNestedRowInsideText(child, nextInsideText);
+}
+
 function makeTool(id: string, name: string, status: 'running' | 'completed' | 'failed', offsetMs: number) {
   return {
     id,
@@ -70,6 +79,30 @@ void describe('host-contract: Codex CLI 0.172+ UiTree wire compliance', () => {
         assert.ok(v2Json.includes('exec'));
         assert.ok(v2Json.includes('codebase-design ×2, tdd'));
         assert.ok(v2Json.includes('◐ context7, github'));
+      }
+      assertNoNestedRowInsideText(v1Tree);
+      assert.ok(
+        renderCodexUiTreeText(v1Tree).split('\n').length <= 4,
+        `${preset} v1 exceeded Codex 4-row footer ceiling`,
+      );
+      assert.ok(
+        renderCodexUiTreeText(v2Tree).split('\n').length <= 4,
+        `${preset} v2 exceeded Codex 4-row footer ceiling`,
+      );
+      // Multi-row v2 col must lock child rows to nowrap so narrow terminals cannot physically overflow 4 rows.
+      if (v2Tree !== null && typeof v2Tree !== 'string' && v2Tree.type === 'col') {
+        for (const child of v2Tree.children) {
+          assert.ok(
+            child !== null && typeof child !== 'string' && child.type === 'row' && child.props.wrap === 'nowrap',
+            `${preset} v2 col child row must use wrap:'nowrap' to preserve 4-row physical budget`,
+          );
+        }
+      }
+      if (preset === 'zen') {
+        assert.ok(
+          v2Tree !== null && typeof v2Tree !== 'string' && v2Tree.type === 'row' && v2Tree.props.wrap === 'wrap',
+          'single-row zen v2 should keep wrap:"wrap"',
+        );
       }
     }
 
@@ -180,7 +213,7 @@ void describe('host-contract: Codex CLI 0.172+ UiTree wire compliance', () => {
       tools: stressTools,
     };
 
-    const eff = resolveEffectiveConfig(createDefaultHudConfig('full'));
+    const eff = resolveEffectiveConfig({ ...createDefaultHudConfig('full'), maxItemsPerLine: 12 });
     for (const [ver, allowV2] of [
       ['0.172.0', false],
       ['0.174.0', true],
@@ -287,25 +320,13 @@ void describe('host-contract: Codex CLI 0.172+ UiTree wire compliance', () => {
         '5h: 99% left (3h12m) | 7d: 3% left (3d6h · ~0% 2h47m)',
         'cost $0.42',
         '✗ exec ×9 (!2) | ✓ web.search ×1',
-        '✓ Skills (1/39): ask-matt',
-        'MCPs (5)',
+        '✓ Skills (1): ask-matt',
       ]) {
         assert.ok(rendered.includes(expected), `${ver}: expected '${expected}' in Codex-rendered text:\n${rendered}`);
       }
+      assert.equal(rendered.includes('MCPs'), false, `${ver}: idle mounted MCPs should stay hidden:\n${rendered}`);
+      assert.equal(rendered.includes('1/39'), false, `${ver}: total loaded skill denominator should stay hidden`);
     }
-  });
-
-  void it('preserves spacing around tool overflow marker (+N) above 12 distinct tools', () => {
-    const base = createPreviewSessionState();
-    const eff = resolveEffectiveConfig(createDefaultHudConfig('full'));
-    const overflowTools = Array.from({ length: 14 }, (_, i) =>
-      makeTool(`ov-${i}`, `tool_${String(i + 1).padStart(2, '0')}`, 'completed', 1_000 + i * 10),
-    );
-    const tree = renderMcpUiTree(
-      buildSnapshotViewModel({ ...base, tools: overflowTools }, eff, PREVIEW_FIXTURE_NOW_MS),
-    );
-    assertValidCodexUiTreeJson(JSON.stringify(tree), { allowV2: false });
-    assert.ok(renderCodexUiTreeText(tree).includes('✓ tool_12 ×1 | (+2)'));
   });
 
   void it('reproduces Codex CLI row({ gap: 0 }) whitespace trimming and drains nested inline text once', () => {

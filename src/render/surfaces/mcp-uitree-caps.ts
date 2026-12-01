@@ -236,6 +236,13 @@ function sanitizeNode(node: UiTreeNode | null, depth: number, budget: SanitizeBu
   }
 
   if (node.type === 'text') {
+    while (nextChildren.length > 0 && nextChildren[nextChildren.length - 1] === '\n') {
+      nextChildren.pop();
+    }
+    if (nextChildren.length === 0) {
+      budget.remainingNodes += 1;
+      return null;
+    }
     const props = sanitizeTextProps(node.props);
     return props !== undefined
       ? { type: 'text', props, children: nextChildren }

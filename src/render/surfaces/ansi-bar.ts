@@ -2,7 +2,7 @@ import type { LineModuleId } from '../../domain/schema.ts';
 import type { SnapshotViewModel } from '../../domain/view-model.ts';
 import { getAnsiPalette, truncateToWidth } from '../ansi.ts';
 import { formatOsc8Overflow } from '../file-link.ts';
-import { renderActivityLine } from '../lines/activity.ts';
+import { renderActivityLines } from '../lines/activity.ts';
 import { renderAgentsLine } from '../lines/agents.ts';
 import { renderIdentityLines } from '../lines/identity.ts';
 import { renderMcpsLine } from '../lines/mcps.ts';
@@ -28,10 +28,8 @@ function renderAnsiBarLines(vm: SnapshotViewModel, options: AnsiBarRenderOptions
         return renderIdentityLines(vm, palette);
       case 'usage':
         return renderUsageLines(vm, palette);
-      case 'activity': {
-        const rendered = renderActivityLine(vm, palette, { snapshotUri });
-        return rendered.length > 0 ? [rendered] : [];
-      }
+      case 'activity':
+        return renderActivityLines(vm, palette, { snapshotUri });
       case 'tools': {
         const rendered = renderToolsLine(vm, palette, { formatOverflow });
         return rendered.length > 0 ? [rendered] : [];

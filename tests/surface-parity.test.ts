@@ -237,17 +237,22 @@ void describe('PARITY-01: all 5 surfaces render identical numeric metrics and ag
       );
     }
 
-    // Agents preset surfaces agents on S1/S2/S3 even though activity summary line is disabled.
+    // Agents preset surfaces agents and aggregated tool frequencies consistently on S1 and S3.
     const agentsEff = resolveEffectiveConfig(createDefaultHudConfig('agents'), {
       termWidth: 160,
       detectedColorMode: 'none',
     });
     const agentsVm = buildSnapshotViewModel(withFail, agentsEff, PREVIEW_FIXTURE_NOW_MS);
-    assert.ok(renderCodexUiTreeText(renderMcpUiTree(agentsVm)).includes('Agents:'));
-    assert.ok(renderTmuxBar(agentsVm).includes('Agents ('));
+    const agentsS1 = renderCodexUiTreeText(renderMcpUiTree(agentsVm));
+    const agentsS3 = renderTmuxBar(agentsVm);
+    assert.ok(agentsS1.includes('Agents:'));
+    assert.ok(agentsS1.includes('◐ exec ×3 (!1)'), `expected aggregated tool frequency in S1 agents:\n${agentsS1}`);
+    assert.equal(agentsS1.split('exec').length - 1, 1, `duplicate exec in S1 agents:\n${agentsS1}`);
+    assert.ok(agentsS3.includes('Agents ('));
+    assert.ok(agentsS3.includes('◐ exec ×3 (!1)'));
   });
 
-  void it('keeps S1 MCP v1 and v2 free of idle clutter and duplicate detail rows while aligning counts across surfaces', () => {
+  void it('keeps S1 MCP v1 and v2 free of idle clutter with priority-ordered active counts while S4/S5 retain full inventory', () => {
     const base = createPreviewSessionState();
     const fullEff = resolveEffectiveConfig(createDefaultHudConfig('full'), {
       termWidth: 160,
@@ -266,47 +271,58 @@ void describe('PARITY-01: all 5 surfaces render identical numeric metrics and ag
       ['S1 v1', s1V1],
       ['S1 v2', s1V2],
     ] as const) {
+      assert.equal(output.split('\n').length, 4, `${label} should render 4 structured rows:\n${output}`);
       assert.ok(output.includes('◐ exec ×2 | ✓ apply_patch ×1'), `unexpected ${label} tools:\n${output}`);
-      assert.ok(output.includes('✓ Skills (2/4): codebase-design ×2, tdd'), `unexpected ${label} skills:\n${output}`);
-      assert.ok(output.includes('◐ MCPs (2/3): ◐ context7, github'), `unexpected ${label} mcps:\n${output}`);
+      assert.ok(
+        output.includes(
+          '◐ Agents (1/2): ◐ security_audit, ✓ test_runner │ ◐ MCPs (2): ◐ context7, github │ ✓ Skills (2): codebase-design ×2, tdd',
+        ),
+        `unexpected ${label} priority-ordered extension row:\n${output}`,
+      );
       assert.equal(output.includes('security-and-hardening'), false, `${label} leaked idle skill:\n${output}`);
       assert.equal(output.includes('sqlite'), false, `${label} leaked idle MCP:\n${output}`);
       assert.equal(output.split('codebase-design').length - 1, 1, `${label} duplicated skill name:\n${output}`);
     }
 
-    assert.ok(s3.includes('Skills (2/4)'), `missing Skills (2/4) in S3:\n${s3}`);
-    assert.ok(s3.includes('MCPs (2/3)'), `missing MCPs (2/3) in S3:\n${s3}`);
+    assert.ok(s3.includes('◐ Agents (1/2)'), `missing ◐ Agents (1/2) in S3:\n${s3}`);
+    assert.ok(s3.includes('◐ MCPs (2)'), `missing ◐ MCPs (2) in S3:\n${s3}`);
+    assert.ok(s3.includes('✓ Skills (2)'), `missing ✓ Skills (2) in S3:\n${s3}`);
+    // S4 Inspector and S5 Markdown keep full invoked/loaded inventory.
     assert.ok(s4.includes('Skills (2/4)'), `missing Skills (2/4) in S4:\n${s4}`);
     assert.ok(s4.includes('MCPs (2/3)'), `missing MCPs (2/3) in S4:\n${s4}`);
     assert.ok(s5.includes('## Skills (2/4)'), `missing ## Skills (2/4) in S5:\n${s5}`);
     assert.ok(s5.includes('## MCPs (2/3)'), `missing ## MCPs (2/3) in S5:\n${s5}`);
   });
 
-  void it('inlines invoked names on compact ANSI bar, keeps idle summaries compact, and caps overflow above 12 items', () => {
+  void it('splits tools and extensions on compact ANSI bar, hides idle zero-call categories, and bounds overflow by maxItemsPerLine', () => {
     const base = createPreviewSessionState();
     const compactEff = resolveEffectiveConfig(createDefaultHudConfig('compact'), {
       termWidth: 200,
       detectedColorMode: 'none',
     });
     const compactS2 = stripAnsi(renderAnsiBar(buildSnapshotViewModel(base, compactEff, PREVIEW_FIXTURE_NOW_MS)));
-    assert.ok(compactS2.includes('◐ exec ×2 | ✓ apply_patch ×1'), `unexpected compact S2 tools:\n${compactS2}`);
+    const compactLines = compactS2.split('\n');
+    assert.equal(compactLines.length, 4, `compact S2 should split into 4 rows like S1:\n${compactS2}`);
+    assert.ok(compactLines[2]?.includes('◐ exec ×2 | ✓ apply_patch ×1'), `unexpected compact S2 tools:\n${compactS2}`);
     assert.ok(
-      compactS2.includes('✓ Skills (2/4): codebase-design ×2, tdd'),
-      `unexpected compact S2 skills:\n${compactS2}`,
+      compactLines[3]?.includes(
+        '◐ Agents (1/2): ◐ security_audit, ✓ test_runner │ ◐ MCPs (2): ◐ context7, github │ ✓ Skills (2): codebase-design ×2, tdd',
+      ),
+      `unexpected compact S2 extensions:\n${compactS2}`,
     );
-    assert.ok(compactS2.includes('◐ MCPs (2/3): ◐ context7, github'), `unexpected compact S2 mcps:\n${compactS2}`);
 
     const fullEff = resolveEffectiveConfig(createDefaultHudConfig('full'), {
       termWidth: 160,
       detectedColorMode: 'none',
     });
-    const idleS1 = renderCodexUiTreeText(
-      renderMcpUiTree(buildSnapshotViewModel({ ...base, skills: [], mcps: [] }, fullEff, PREVIEW_FIXTURE_NOW_MS)),
-    );
-    assert.ok(idleS1.includes('Skills (4)'), `missing Skills (4) in idle S1:\n${idleS1}`);
-    assert.ok(idleS1.includes('MCPs (3)'), `missing MCPs (3) in idle S1:\n${idleS1}`);
-    assert.equal(idleS1.includes('Skills (4):'), false);
-    assert.equal(idleS1.includes('MCPs (3):'), false);
+    const idleState = { ...base, skills: [], mcps: [] };
+    const idleVm = buildSnapshotViewModel(idleState, fullEff, PREVIEW_FIXTURE_NOW_MS);
+    const idleS1 = renderCodexUiTreeText(renderMcpUiTree(idleVm));
+    const idleS3 = renderTmuxBar(idleVm);
+    assert.equal(idleS1.includes('Skills'), false, `idle loaded skills leaked into S1:\n${idleS1}`);
+    assert.equal(idleS1.includes('MCPs'), false, `idle mounted MCPs leaked into S1:\n${idleS1}`);
+    assert.equal(idleS3.includes('Skills'), false, `idle loaded skills leaked into S3:\n${idleS3}`);
+    assert.equal(idleS3.includes('MCPs'), false, `idle mounted MCPs leaked into S3:\n${idleS3}`);
 
     const manySkills = Array.from({ length: 14 }, (_, idx) => ({
       name: `skill-${String(idx + 1).padStart(2, '0')}`,
@@ -319,8 +335,8 @@ void describe('PARITY-01: all 5 surfaces render identical numeric metrics and ag
         buildSnapshotViewModel({ ...base, skills: manySkills, loadedSkills: [] }, fullEff, PREVIEW_FIXTURE_NOW_MS),
       ),
     );
-    assert.ok(manyS1.includes('✓ Skills (14/14): '), `missing 14/14 count:\n${manyS1}`);
-    assert.ok(manyS1.includes('(+2)'), `missing +2 overflow cap:\n${manyS1}`);
-    assert.equal(manyS1.includes('skill-13'), false, `13th skill leaked past 12-item cap:\n${manyS1}`);
+    assert.ok(manyS1.includes('✓ Skills (14): '), `missing active count Skills (14):\n${manyS1}`);
+    assert.ok(manyS1.includes('(+10)'), `missing +10 overflow cap for maxItemsPerLine=4:\n${manyS1}`);
+    assert.equal(manyS1.includes('skill-05'), false, `5th skill leaked past maxItemsPerLine=4:\n${manyS1}`);
   });
 });

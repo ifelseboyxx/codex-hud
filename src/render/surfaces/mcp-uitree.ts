@@ -1,18 +1,14 @@
 /* @host-contract
  * Native Codex CLI MCP Statusline UiTree renderer (docs/host-contracts.md §1):
- * - Baseline 0.171-0.172 uses row/text/link/string; v2 col/badge primitives gate on cli_version >= 0.174.0.
- * - Delegates schema types and hard decode caps to mcp-uitree-caps.ts.
+ * - Baseline 0.171-0.173 emits multi-line `text` with '\n' hard breaks (no nested `row`/`col`/`badge`);
+ *   v2 `col`/`badge` primitives gate on cli_version >= 0.174.0. Both stay within Codex's 4-row cap.
+ * - Delegates schema types/decode caps to mcp-uitree-caps.ts and activity builders to mcp-uitree-activity.ts.
  */
 import { isSemverAtLeast, MIN_MCP_V2_SEMVER } from '../../domain/guards.ts';
 import type { ResolvedQuotaWindow } from '../../domain/quota.ts';
 import { formatCompactTokens, formatSessionElapsed, formatTpsText, formatTtftMs } from '../../domain/telemetry.ts';
 import type { ResolvedGitInfo, SnapshotViewModel } from '../../domain/view-model.ts';
-import {
-  type ActivitySummaryCategory,
-  type ActivityToolBadge,
-  buildActivitySummaryCategories,
-  shouldShowToolFailCount,
-} from '../lines/activity.ts';
+import { MAX_PLAIN_SUMMARY_INLINE_ITEMS } from '../lines/activity.ts';
 import {
   BAD_TTFT_MS,
   FAST_TPS_THRESHOLD,
@@ -23,11 +19,13 @@ import {
   WARN_TTFT_MS,
 } from '../lines/identity.ts';
 import { describeQuotaWindow, formatContextPctText } from '../lines/usage.ts';
+import { buildActivityRows, buildDetailLineChildren } from './mcp-uitree-activity.ts';
 import {
   createUiTextNode,
   enforceUiTreeCaps,
   type UiColNode,
   type UiRowNode,
+  type UiTextNode,
   type UiTreeColor,
   type UiTreeNode,
 } from './mcp-uitree-caps.ts';
@@ -44,6 +42,7 @@ export {
 } from './mcp-uitree-caps.ts';
 
 const CONTEXT_BAR_WIDTH = 10;
+const MAX_UITREE_STATUSLINE_ROWS = 4;
 
 function pctColorForUsed(pct: number): UiTreeColor {
   if (pct >= 80) return 'red';
@@ -288,136 +287,30 @@ function buildUsageChildren(vm: SnapshotViewModel): UiTreeNode[] {
   return nodes;
 }
 
-function buildToolBadgeNode(item: ActivityToolBadge, hasTrailingPipe: boolean): UiTreeNode {
-  const icon = item.status === 'running' ? '◐' : item.status === 'failed' ? '✗' : '✓';
-  const iconColor: UiTreeColor = item.status === 'running' ? 'yellow' : item.status === 'failed' ? 'red' : 'green';
-  const nameNode: UiTreeNode =
-    item.status === 'completed'
-      ? item.name
-      : createUiTextNode(item.name, { color: item.status === 'running' ? 'cyan' : 'red' });
-  const showFail = shouldShowToolFailCount(item);
-  const trailingPipe = hasTrailingPipe ? ' |' : '';
-  const children: UiTreeNode[] = [
-    createUiTextNode(`${icon} `, { color: iconColor }),
-    nameNode,
-    createUiTextNode(showFail ? ` ×${item.count}` : ` ×${item.count}${trailingPipe}`, { color: 'status-metadata' }),
-  ];
-  if (showFail) {
-    children.push(createUiTextNode(` (!${item.failedCount})`, { color: 'red' }));
-    if (hasTrailingPipe) children.push(createUiTextNode(' |', { color: 'status-metadata' }));
-  }
-  return { type: 'text', children };
-}
-
-function buildToolsCategoryNode(cat: ActivitySummaryCategory): UiTreeNode | null {
-  if (cat.toolBadges.length === 0) return null;
-  const children: UiTreeNode[] = [];
-  for (let i = 0; i < cat.toolBadges.length; i += 1) {
-    const badge = cat.toolBadges[i];
-    if (!badge) continue;
-    const hasTrailingPipe = i < cat.toolBadges.length - 1 || cat.overflowCount > 0;
-    children.push(buildToolBadgeNode(badge, hasTrailingPipe));
-  }
-  if (cat.overflowCount > 0) {
-    children.push(createUiTextNode(`(+${cat.overflowCount})`, { color: 'status-metadata' }));
-  }
-  return { type: 'row', props: { gap: 1, wrap: 'wrap' }, children };
-}
-
-function buildNamedCategoryNode(cat: ActivitySummaryCategory): UiTreeNode {
-  const leadColor: UiTreeColor = cat.hasFailure
-    ? 'red'
-    : cat.hasRunning
-      ? 'yellow'
-      : cat.kind === 'agents'
-        ? 'magenta'
-        : cat.hasActive
-          ? 'green'
-          : 'status-metadata';
-  if (cat.detailList === null) {
-    return createUiTextNode(cat.header, { color: leadColor });
-  }
-  const detailColor: UiTreeColor = cat.kind === 'agents' ? 'magenta' : 'cyan';
-  return {
-    type: 'text',
-    children: [
-      createUiTextNode(`${cat.header}: `, { color: leadColor }),
-      createUiTextNode(cat.detailList, { color: detailColor }),
-    ],
-  };
-}
-
-function buildActivityRows(vm: SnapshotViewModel): UiTreeNode[][] {
-  const cats = buildActivitySummaryCategories(vm);
-  const toolsRow: UiTreeNode[] = [];
-  const otherRow: UiTreeNode[] = [];
-  for (const cat of cats) {
-    if (cat.kind === 'tools') {
-      const node = buildToolsCategoryNode(cat);
-      if (node !== null) toolsRow.push(node);
-    } else {
-      otherRow.push(buildNamedCategoryNode(cat));
-    }
-  }
-  const rows: UiTreeNode[][] = [];
-  if (toolsRow.length > 0) rows.push(toolsRow);
-  if (otherRow.length > 0) rows.push(otherRow);
-  return rows;
-}
-
-function formatDetailGroup(
-  label: string,
-  entries: readonly string[],
-  totalCount: number,
-  cap: number,
-  color: UiTreeColor = 'status-metadata',
-): UiTreeNode[] {
-  if (entries.length === 0) return [];
-  const more = totalCount > cap ? ` (+${totalCount - cap})` : '';
-  return [createUiTextNode(`${label}: ${entries.join(', ')}${more}`, { color })];
-}
-
-function buildDetailLineChildren(vm: SnapshotViewModel, lineId: 'tools' | 'skills' | 'mcps' | 'agents'): UiTreeNode[] {
-  const cap = Math.max(1, vm.config.maxItemsPerLine);
-  if (lineId === 'tools') {
-    const shown = vm.activity.tools.slice(0, cap).map((t) => {
-      const icon = t.status === 'running' ? '◐ ' : t.status === 'failed' ? '✗ ' : '✓ ';
-      return `${icon}${t.name}${t.count > 1 ? ` ×${t.count}` : ''}`;
-    });
-    return formatDetailGroup('Tools', shown, vm.activity.tools.length, cap);
-  }
-  if (lineId === 'skills') {
-    const shown = vm.activity.skills
-      .slice(0, cap)
-      .map((s) => `${s.name}${s.invokedCount > 1 ? ` ×${s.invokedCount}` : ''}`);
-    return formatDetailGroup('Skills', shown, vm.activity.skills.length, cap);
-  }
-  if (lineId === 'mcps') {
-    const shown = vm.activity.mcps
-      .slice(0, cap)
-      .map(
-        (m) =>
-          `${m.status === 'running' ? '◐ ' : m.failCount > 0 ? '✗ ' : m.callCount > 0 ? '✓ ' : ''}${m.server}${m.callCount > 1 ? ` ×${m.callCount}` : ''}`,
-      );
-    return formatDetailGroup('MCPs', shown, vm.activity.mcps.length, cap);
-  }
-  const shown = vm.activity.agents
-    .slice(0, cap)
-    .map((a) => `${a.status === 'running' ? '◐ ' : a.status === 'failed' ? '✗ ' : '✓ '}${a.name}`);
-  return formatDetailGroup('Agents', shown, vm.activity.agents.length, cap, 'magenta');
-}
-
-function interleaveSeparators(nodes: readonly UiTreeNode[]): UiTreeNode[] {
+function interleaveSeparators(nodes: readonly UiTreeNode[], inlineTextSep: boolean): UiTreeNode[] {
+  const sepText = inlineTextSep ? ' │ ' : '│';
   const out: UiTreeNode[] = [];
   for (let i = 0; i < nodes.length; i += 1) {
-    if (i > 0) out.push(createUiTextNode('│', { color: 'status-metadata' }));
+    if (i > 0) out.push(createUiTextNode(sepText, { color: 'status-metadata' }));
     const item = nodes[i];
     if (item !== undefined) out.push(item);
   }
   return out;
 }
 
-function collectLayoutRows(vm: SnapshotViewModel, useV2: boolean): UiTreeNode[][] {
+function capStatuslineRows(rows: readonly UiTreeNode[][]): UiTreeNode[][] {
+  if (rows.length <= MAX_UITREE_STATUSLINE_ROWS) return rows.map((r) => [...r]);
+  const capped = rows.slice(0, MAX_UITREE_STATUSLINE_ROWS).map((r) => [...r]);
+  const lastRow = capped[MAX_UITREE_STATUSLINE_ROWS - 1];
+  if (lastRow !== undefined) {
+    for (let i = MAX_UITREE_STATUSLINE_ROWS; i < rows.length; i += 1) {
+      lastRow.push(...(rows[i] ?? []));
+    }
+  }
+  return capped;
+}
+
+function collectLayoutRows(vm: SnapshotViewModel, useV2: boolean, maxInlineItems?: number): UiTreeNode[][] {
   const hasActivitySummary = vm.enabledLines.includes('activity');
   const rows: UiTreeNode[][] = [];
   for (const lineId of vm.enabledLines) {
@@ -428,9 +321,9 @@ function collectLayoutRows(vm: SnapshotViewModel, useV2: boolean): UiTreeNode[][
       const items = buildUsageChildren(vm);
       if (items.length > 0) rows.push(items);
     } else if (lineId === 'activity') {
-      rows.push(...buildActivityRows(vm));
+      rows.push(...buildActivityRows(vm, maxInlineItems));
     } else if (!hasActivitySummary) {
-      const items = buildDetailLineChildren(vm, lineId);
+      const items = buildDetailLineChildren(vm, lineId, maxInlineItems);
       if (items.length > 0) rows.push(items);
     }
   }
@@ -439,28 +332,39 @@ function collectLayoutRows(vm: SnapshotViewModel, useV2: boolean): UiTreeNode[][
 
 export function renderMcpUiTree(vm: SnapshotViewModel): UiTreeNode | null {
   const useV2 = isSemverAtLeast(vm.cliVersion, MIN_MCP_V2_SEMVER[0], MIN_MCP_V2_SEMVER[1], MIN_MCP_V2_SEMVER[2]);
-  const rows = collectLayoutRows(vm, useV2);
+  const rows = capStatuslineRows(collectLayoutRows(vm, useV2));
   if (rows.length === 0) return null;
 
-  if (useV2 && rows.length > 1) {
-    const col: UiColNode = {
-      type: 'col',
-      props: { gap: 0 },
-      children: rows.map((items) => ({
-        type: 'row',
-        props: { gap: 1, wrap: 'wrap' },
-        children: interleaveSeparators(items),
-      })),
+  if (useV2) {
+    if (rows.length > 1) {
+      const col: UiColNode = {
+        type: 'col',
+        props: { gap: 0 },
+        children: rows.map((items) => ({
+          type: 'row',
+          props: { gap: 1, wrap: 'nowrap' },
+          children: interleaveSeparators(items, false),
+        })),
+      };
+      return enforceUiTreeCaps(col);
+    }
+    const singleRow: UiRowNode = {
+      type: 'row',
+      props: { gap: 1, wrap: 'wrap' },
+      children: interleaveSeparators(rows[0] ?? [], false),
     };
-    return enforceUiTreeCaps(col);
+    return enforceUiTreeCaps(singleRow);
   }
 
-  const root: UiRowNode = {
-    type: 'row',
-    props: { gap: 1, wrap: 'wrap' },
-    children: interleaveSeparators(rows.flat()),
-  };
-  return enforceUiTreeCaps(root);
+  // Baseline v1 (0.171-0.173) lacks `col`; nested `text` with `\n` hard breaks renders true
+  // semantic rows in Codex `ui_tree/render/text.rs` (`InlineText::push_leaf` -> `PreparedText.lines`).
+  const v1Children: UiTreeNode[] = [];
+  for (let i = 0; i < rows.length; i += 1) {
+    if (i > 0) v1Children.push('\n');
+    v1Children.push(...interleaveSeparators(rows[i] ?? [], true));
+  }
+  const v1Root: UiTextNode = { type: 'text', children: v1Children };
+  return enforceUiTreeCaps(v1Root);
 }
 
 function extractUiNodeText(node: UiTreeNode | null): string {
@@ -478,7 +382,7 @@ function extractUiNodeText(node: UiTreeNode | null): string {
 }
 
 export function renderPlainStatuslineSummary(vm: SnapshotViewModel): string {
-  return collectLayoutRows(vm, false)
+  return collectLayoutRows(vm, false, MAX_PLAIN_SUMMARY_INLINE_ITEMS)
     .map((items) => items.map((n) => extractUiNodeText(n)).join(' │ '))
     .filter((line) => line.length > 0)
     .join('\n');

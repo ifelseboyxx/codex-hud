@@ -113,12 +113,15 @@ void describe('security: terminal ANSI, tmux format injection, OSC 8 file links,
     const base = createPreviewSessionState();
     const eff = resolveEffectiveConfig(createDefaultHudConfig('full'));
 
-    // 0.172.0 must emit baseline row (no col/badge) with props + children.
+    // 0.172.0 emits baseline v1 multi-line text with '\n' breaks (no v2 col/badge).
     const tree172 = renderMcpUiTree(
       buildSnapshotViewModel({ ...base, cliVersion: '0.172.0' }, eff, PREVIEW_FIXTURE_NOW_MS),
     );
-    assert.ok(tree172 !== null && typeof tree172 !== 'string' && tree172.type === 'row');
-    assert.equal(tree172.props.gap, 1);
+    assert.ok(tree172 !== null && typeof tree172 !== 'string' && tree172.type === 'text');
+    assert.ok(tree172.children.includes('\n'));
+    const json172 = JSON.stringify(tree172);
+    assert.equal(json172.includes('"type":"col"'), false);
+    assert.equal(json172.includes('"type":"badge"'), false);
 
     // 0.174.0 unlocks v2 col + badge layout using props.color and children:[string].
     const tree174 = renderMcpUiTree(

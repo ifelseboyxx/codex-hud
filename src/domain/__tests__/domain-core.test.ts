@@ -267,7 +267,7 @@ void describe('domain core algorithms', () => {
     assert.equal(buildSnapshotViewModel({ ...base, serviceTier: 'priority' }, cfg, 2000).model.serviceTier, 'Fast');
   });
 
-  void it('aggregates tool call frequencies by name sorted by running status then call count', () => {
+  void it('aggregates tool call frequencies sorted by running, then failed, then call count', () => {
     const activity = aggregateSessionActivity({
       tools: [
         {
@@ -278,6 +278,24 @@ void describe('domain core algorithms', () => {
           startedAtMs: 100,
           completedAtMs: 200,
           durationMs: 100,
+        },
+        {
+          id: '1b',
+          name: 'read_file',
+          target: 'b.ts',
+          status: 'completed',
+          startedAtMs: 210,
+          completedAtMs: 250,
+          durationMs: 40,
+        },
+        {
+          id: '1c',
+          name: 'read_file',
+          target: 'c.ts',
+          status: 'completed',
+          startedAtMs: 260,
+          completedAtMs: 290,
+          durationMs: 30,
         },
         {
           id: '2',
@@ -306,15 +324,6 @@ void describe('domain core algorithms', () => {
           completedAtMs: null,
           durationMs: null,
         },
-        {
-          id: '5',
-          name: 'exec',
-          target: 'pnpm lint',
-          status: 'completed',
-          startedAtMs: 800,
-          completedAtMs: 900,
-          durationMs: 100,
-        },
       ],
       skills: [],
       mcps: [],
@@ -327,10 +336,44 @@ void describe('domain core algorithms', () => {
       activity.toolFrequencies.map((t) => [t.name, t.totalCount, t.runningCount, t.failedCount]),
       [
         ['apply_patch', 1, 1, 0],
-        ['exec', 3, 0, 1],
-        ['read_file', 1, 0, 0],
+        ['exec', 2, 0, 1],
+        ['read_file', 3, 0, 0],
       ],
     );
+  });
+
+  void it('tracks failed subagents separately from running and completed counts', () => {
+    const activity = aggregateSessionActivity({
+      tools: [],
+      skills: [],
+      mcps: [],
+      agents: [
+        {
+          threadId: 'a1',
+          name: 'standards',
+          role: 'reviewer',
+          model: 'gpt-5.3-codex',
+          reasoningEffort: 'high',
+          status: 'failed',
+          updatedAtMs: 900,
+        },
+        {
+          threadId: 'a2',
+          name: 'spec',
+          role: 'reviewer',
+          model: 'gpt-5.3-codex',
+          reasoningEffort: 'high',
+          status: 'completed',
+          updatedAtMs: 800,
+        },
+      ],
+      loadedMcpServers: [],
+      loadedSkills: [],
+    });
+
+    assert.equal(activity.summary.agentsFailed, 1);
+    assert.equal(activity.summary.agentsRunning, 0);
+    assert.equal(activity.summary.agentsTotal, 2);
   });
 
   void it('tracks invoked vs loaded skills and invoked vs mounted MCPs sorted by frequency', () => {

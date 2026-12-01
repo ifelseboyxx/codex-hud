@@ -57,6 +57,7 @@ export interface ActivitySummary {
   readonly mcpsMounted: number;
   readonly mcpsFailed: number;
   readonly agentsRunning: number;
+  readonly agentsFailed: number;
   readonly agentsTotal: number;
 }
 
@@ -141,6 +142,8 @@ function aggregateTools(rawTools: readonly RawToolEvent[]): {
   const frequencies = [...byName.values()].sort((a, b) => {
     const runDiff = (a.runningCount > 0 ? 0 : 1) - (b.runningCount > 0 ? 0 : 1);
     if (runDiff !== 0) return runDiff;
+    const failDiff = (a.failedCount > 0 ? 0 : 1) - (b.failedCount > 0 ? 0 : 1);
+    if (failDiff !== 0) return failDiff;
     if (b.totalCount !== a.totalCount) return b.totalCount - a.totalCount;
     if (b.lastAtMs !== a.lastAtMs) return b.lastAtMs - a.lastAtMs;
     return a.name.localeCompare(b.name);
@@ -267,6 +270,7 @@ function aggregateMcps(
 function aggregateAgents(rawAgents: readonly RawAgentEvent[]): {
   readonly items: readonly NormalizedAgentItem[];
   readonly running: number;
+  readonly failed: number;
   readonly total: number;
 } {
   const byThread = new Map<string, NormalizedAgentItem>();
@@ -298,7 +302,8 @@ function aggregateAgents(rawAgents: readonly RawAgentEvent[]): {
     return a.name.localeCompare(b.name);
   });
   const running = items.filter((i) => i.status === 'running').length;
-  return { items, running, total: items.length };
+  const failed = items.filter((i) => i.status === 'failed').length;
+  return { items, running, failed, total: items.length };
 }
 
 export function aggregateSessionActivity(input: {
@@ -325,6 +330,7 @@ export function aggregateSessionActivity(input: {
       mcpsMounted: mcps.mounted,
       mcpsFailed: mcps.failed,
       agentsRunning: agents.running,
+      agentsFailed: agents.failed,
       agentsTotal: agents.total,
     },
     tools: tools.items,

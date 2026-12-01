@@ -422,7 +422,8 @@ void describe('PARITY-01 & T-09: MCP statusline protocol, <20ms hot read, <200ms
       const callText = (callResp.result as { content: Array<{ text: string }> }).content[0]?.text ?? '';
 
       assert.ok(callText.includes('gpt-5.3-codex'), `missing model in tools/call:\n${callText}`);
-      assert.ok(callText.includes('✓ Skills (13/14): '), `missing ✓ Skills (13/14): in tools/call:\n${callText}`);
+      assert.ok(callText.includes('✓ Skills (13): '), `missing ✓ Skills (13): in tools/call:\n${callText}`);
+      assert.ok(callText.includes('✓ MCPs (1): agy-fast'), `missing ✓ MCPs (1): agy-fast in tools/call:\n${callText}`);
       assert.ok(callText.includes(longSkills[11]!.name), `12th long skill was clipped in tools/call:\n${callText}`);
       assert.ok(callText.includes(', (+1)'), `missing (+1) overflow marker in tools/call:\n${callText}`);
       assert.equal(callText.includes('…'), false, `unexpected width ellipsis clipping in tools/call:\n${callText}`);

@@ -30,18 +30,18 @@ Codex CLI's built-in `[tui] status_line` wraps cleanly, but omits workspace + Gi
 
 ### Coexistence with Official Footer & `yetone/magpie`
 
-- **Native MCP mode (`codex-cli >= 0.171.0`)**: Replaces the Codex TUI footer with complete presets (`full`, `compact`, `agents`, `minimal`, `zen`). Baseline `0.171–0.172` uses `row`/`text`/`link`; v2 `col`/`badge` primitives unlock automatically at `cli_version >= 0.174.0`.
+- **Native MCP mode (`codex-cli >= 0.171.0`)**: Replaces the Codex TUI footer with structured multi-row presets (`full`, `compact`, `agents`, `minimal`, `zen`), strictly bounded to Codex's 4-row footer ceiling. Baseline `0.171–0.173` renders true multi-line rows via v1 `text` `\n` line breaks; `cli_version >= 0.174.0` additionally unlocks v2 `col`/`badge` primitives automatically.
 - **Companion mode (all Codex versions)**: Defaults to the **`supplement`** preset (showing only metrics absent from the built-in Codex footer). Because Codex permits one active `status_line_provider`, `yetone/magpie` users can either switch to `codex-hud` in `/statusline` or keep `magpie` in the TUI footer while running `codex-hud watch`, `tmux`, or `-p` side by side with zero conflict.
 
 ## What you see
 
-In native Codex CLI (`S1`, `full` preset — multi-row `col` on `>= 0.174.0`, auto-wrapping `row` on `0.171–0.173`), identity & performance sit up front, followed by the 10-cell Context bar, 5h/7d quota countdown + depletion ETA, and invoked activity (showing call frequencies and only invoked skills/MCPs without idle clutter):
+In native Codex CLI (`S1`, `full` preset — dynamic 2–4 semantic rows on both `0.171–0.173` and `>= 0.174.0`), identity & performance sit up front, followed by the 10-cell Context bar, 5h/7d quota countdown + depletion ETA, tool frequencies (running -> failed -> high-count), and active-only subagents, MCPs, and skills (zero-call idle items stay hidden, collapsing to 2 rows when idle):
 
 ```text
 [gpt-5.3-codex ◕ high · Fast] │ codex-hud git:(main +!?$ ↑1) │ ◷ 15m │ 52.4 token/s · TTFT 2.5s · Cache 98% │ [cmp:1]
 Context ███░░░░░░░ 34% (162k/475k) │ 5h: 76% left (3h15m) | 7d: 42% left (4d7h · ~0% 1d23h) │ cost $0.42
 ◐ exec ×2 | ✓ apply_patch ×1
-✓ Skills (2/4): codebase-design ×2, tdd │ ◐ MCPs (2/3): ◐ context7, github │ Agents (◐1/2): ◐ security_audit, ✓ test_runner
+◐ Agents (1/2): ◐ security_audit, ✓ test_runner │ ◐ MCPs (2): ◐ context7, github │ ✓ Skills (2): codebase-design ×2, tdd
 ```
 
 In companion ANSI mode (`codex-hud bar --preset full`), per-item detail lines expand cleanly underneath:
@@ -49,7 +49,7 @@ In companion ANSI mode (`codex-hud bar --preset full`), per-item detail lines ex
 ```text
 [gpt-5.3-codex ◕ high · Fast] │ codex-hud git:(main +!?$ ↑1) │ ◷ 15m │ 52.4 token/s · TTFT 2.5s · Cache 98% │ [cmp:1]
 Context ███░░░░░░░ 34% (162k/475k) │ 5h: 76% left (3h15m) | 7d: 42% left (4d7h · ~0% 1d23h) │ cost $0.42
-Tools ◐1/3 │ ✓ Skills (2/4) │ ◐ MCPs (2/3) │ Agents (◐1/2)
+Tools ◐1/3 │ ◐ Agents (1/2) │ ◐ MCPs (2) │ ✓ Skills (2)
 ◐ exec(pnpm verify) | ✓ apply_patch(src/domain/quota.ts) 300ms | ✓ exec(src/render/ansi.ts) 800ms
 Skills (4): $codebase-design ×2, $tdd, codex-hud, security-and-hardening
 MCPs (3): ◐ context7:query-docs | ✓ github:get_pr | ○ sqlite
@@ -58,7 +58,7 @@ Agents: ◐ security_audit:reviewer (gpt-5.3-codex) | ✓ test_runner:verifier (
 
 - **Identity & Telemetry (`identity`)** — bracketed model capsule with effort-tier glyph (`◔ low` / `◑ medium` / `◕ high` / `● xhigh` / `✦ max`) and `Fast` tier, workspace folder + non-locking Git status (`codex-hud git:(main +!?$ ↑1)` with compact `=+!->?$` and `↑↓` flags), elapsed session duration (`◷ 15m`, `◷ 10h 35m`), decode speed (`52.4 token/s`), last-turn `TTFT`, single-request `Cache%` (with `!` anomaly alert), and alert badges (`[! Approval]`, `[cmp:N]`, `[! Cache -Npp]`)
 - **Usage (`usage`)** — color-coded 10-cell `Context █░░░░░░░░░ 34% (162k/475k)` budget bar, `5h` and `7d` remaining quotas with reset countdown and depletion pace ETA (`5h: 76% left (3h15m) | 7d: 42% left (4d7h · ~0% 1d23h)`, `(reset)` when expired, omitting parentheses at `100%`), and host-reported session cost (with offline USD/CNY conversion)
-- **Activity Summary (`activity`)** — status icons (`◐` running, `✓` completed, `✗` failed) and `×N` frequencies: invoked tools (`◐ exec ×2 | ✓ apply_patch ×1`), symmetric `invoked/total` skills (`✓ Skills (2/4): codebase-design ×2, tdd`), MCP servers (`◐ MCPs (2/3): ◐ context7, github`), and subagents, with a 12-item safety cap per category and zero idle clutter
+- **Activity Summary (`activity`)** — left-aligned status icons (`◐` running, `✓` completed, `✗` failed) ordered by live attention weight: tools sorted `running -> failed -> count` (`◐ exec ×2 | ✓ apply_patch ×1`), followed by active-only `◐ Agents (1/2)`, `◐ MCPs (2)`, and `✓ Skills (2)` bounded by `maxItemsPerLine` (zero-call idle items stay hidden in the footer; full loaded inventory remains in `watch`/`-p`/Markdown)
 - **Detail Lines (`tools`, `skills`, `mcps`, `agents`)** — width-packed per-target tool calls, explicit (`$`) / implicit (`~`) / loaded skills, mounted (`○`) and active (`◐`/`✓`/`✗`) MCP calls, and subagent states with clickable OSC 8 `+N more` links in companion ANSI views
 
 ### Presets
@@ -220,7 +220,7 @@ codex-hud configure --reset
 | `osc8Links` | `boolean` | `true` | Emit clickable OSC 8 file links on supported external ANSI terminals (suppressed over SSH / `NO_COLOR`). |
 | `costCurrency` | `usd` \| `cny` | `usd` | Display currency for host-reported USD session cost. |
 | `usdToCnyRate` | number `0.01..1000` | `7.2` | Offline USD-to-CNY exchange rate used when `costCurrency` is `cny`. |
-| `maxItemsPerLine` | integer `1..12` | `4` *(preset)* | Maximum items shown before `+N more` overflow per companion detail row. |
+| `maxItemsPerLine` | integer `1..12` | `4` *(preset)* | Maximum items shown before `(+N)` / `+N more` overflow per activity or detail row. |
 | `narrowBreakpoint` | integer `40..160` | `80` | Terminal width threshold below which compact narrow layout applies. |
 | `refreshMs` | integer `250..10000` | `1000` | Refresh interval in milliseconds for `codex-hud watch`. |
 | `staleAfterSec` | integer `60..86400` | `1800` | Seconds after which an unrefreshed quota snapshot is flagged stale. |

@@ -30,18 +30,18 @@ Codex CLI 内置的 `[tui] status_line` 虽已支持自动折行，但缺少工�
 
 ### 与官方内置底栏及 `yetone/magpie` 的共存
 
-- **原生 MCP 模式（`codex-cli >= 0.171.0`）**：直接接管 Codex TUI 底栏，提供 `full` / `compact` / `agents` / `minimal` / `zen` 预设。`0.171–0.172` 使用 `row`/`text`/`link` 基线，`cli_version >= 0.174.0` 自动解锁 `col`/`badge` 多行原语。
+- **原生 MCP 模式（`codex-cli >= 0.171.0`）**：直接接管 Codex TUI 底栏，提供 `full` / `compact` / `agents` / `minimal` / `zen` 预设并严守 Codex 4 行底栏上限。`0.171–0.173` 通过 v1 `text` `\n` 硬换行渲染清晰多行，`cli_version >= 0.174.0` 自动解锁 `col`/`badge` 原语。
 - **外置伴随模式（全版本 Codex CLI 可用）**：默认启用 **`supplement` 预设**（仅补充官方底栏缺失的指标，不重复刷屏）。由于 Codex 同一时刻仅允许 1 个 `status_line_provider`，`yetone/magpie` 用户既可在 `/statusline` 切换为 `codex-hud`，也可保留 `magpie` 在底栏并同时运行 `codex-hud watch`、`tmux` 或 `-p` 零冲突互补。
 
 ## 显示效果
 
-在 Codex CLI 原生底栏（`S1`，`full` 预设；`>= 0.174.0` 自动启用多行 `col`，`0.171–0.173` 按终端宽度自然折行）中，身份与性能指标居前，随后是 10 格上下文进度条、5h/7d 配额倒计时与耗尽预测，以及本次会话**实际调用过**的 Tools 频次、Skills 与 MCPs（不拿未调用的空闲项刷屏）：
+在 Codex CLI 原生底栏（`S1`，`full` 预设；`0.171–0.173` 与 `>= 0.174.0` 均为动态 2–4 行清晰分层）中，身份与性能指标居前，随后是 10 格上下文进度条、5h/7d 配额倒计时与耗尽预测、工具执行频次（按运行中 → 失败 → 高频排序）及本次会话**实际活跃/调用过**的 Agents、MCPs 与 Skills（0 调用空闲项自动隐藏，空会话收敛为 2 行）：
 
 ```text
 [gpt-5.3-codex ◕ high · Fast] │ codex-hud git:(main +!?$ ↑1) │ ◷ 15m │ 52.4 token/s · TTFT 2.5s · Cache 98% │ [cmp:1]
 Context ███░░░░░░░ 34% (162k/475k) │ 5h: 76% left (3h15m) | 7d: 42% left (4d7h · ~0% 1d23h) │ cost $0.42
 ◐ exec ×2 | ✓ apply_patch ×1
-✓ Skills (2/4): codebase-design ×2, tdd │ ◐ MCPs (2/3): ◐ context7, github │ Agents (◐1/2): ◐ security_audit, ✓ test_runner
+◐ Agents (1/2): ◐ security_audit, ✓ test_runner │ ◐ MCPs (2): ◐ context7, github │ ✓ Skills (2): codebase-design ×2, tdd
 ```
 
 在外置 ANSI 伴随模式（`codex-hud bar --preset full`）下，下方同步展开逐项明细：
@@ -49,7 +49,7 @@ Context ███░░░░░░░ 34% (162k/475k) │ 5h: 76% left (3h15m) 
 ```text
 [gpt-5.3-codex ◕ high · Fast] │ codex-hud git:(main +!?$ ↑1) │ ◷ 15m │ 52.4 token/s · TTFT 2.5s · Cache 98% │ [cmp:1]
 Context ███░░░░░░░ 34% (162k/475k) │ 5h: 76% left (3h15m) | 7d: 42% left (4d7h · ~0% 1d23h) │ cost $0.42
-Tools ◐1/3 │ ✓ Skills (2/4) │ ◐ MCPs (2/3) │ Agents (◐1/2)
+Tools ◐1/3 │ ◐ Agents (1/2) │ ◐ MCPs (2) │ ✓ Skills (2)
 ◐ exec(pnpm verify) | ✓ apply_patch(src/domain/quota.ts) 300ms | ✓ exec(src/render/ansi.ts) 800ms
 Skills (4): $codebase-design ×2, $tdd, codex-hud, security-and-hardening
 MCPs (3): ◐ context7:query-docs | ✓ github:get_pr | ○ sqlite
@@ -58,7 +58,7 @@ Agents: ◐ security_audit:reviewer (gpt-5.3-codex) | ✓ test_runner:verifier (
 
 - **身份与遥测（`identity`）** — 带推理档位图标（`◔ low` / `◑ medium` / `◕ high` / `● xhigh` / `✦ max`）与 `Fast` 标识的模型胶囊、工作区目录名与无锁 Git 紧凑状态（`codex-hud git:(main +!?$ ↑1)`，含 `=+!->?$` 脏/stash 标与 `↑↓`）、会话已持续耗时（`◷ 15m` / `◷ 10h 35m`）、模型解码速度（`52.4 token/s`）、上轮首字延迟（`TTFT 2.5s`）、单轮缓存命中率（`Cache 98%` 及骤降 `!` 告警）与状态徽章（`[! Approval]`、`[cmp:N]`、`[! Cache -Npp]`）
 - **用量（`usage`）** — 随占用变色的 10 格上下文进度条（`Context ███░░░░░░░ 34% (162k/475k)`）、5h/7d 剩余配额倒计时与超速耗尽预测（`5h: 76% left (3h15m) | 7d: 42% left (4d7h · ~0% 1d23h)`，已过期显示 `(reset)`，满额 `100%` 自动省略括号）及宿主上报的会话费用（支持离线美元/人民币换算）
-- **活动摘要（`activity`）** — 状态图标（`◐` 运行中 / `✓` 完成 / `✗` 失败）与 `×N` 调用频次：`◐ exec ×2 | ✓ apply_patch ×1`、对称 `已调用/总量` Skills（`✓ Skills (2/4): codebase-design ×2, tdd`）、MCP（`◐ MCPs (2/3): ◐ context7, github`）与子代理；每类带 12 项安全防爆上限，零调用时仅保留紧凑计数
+- **活动摘要（`activity`）** — 统一左置状态图标（`◐` 运行中 / `✓` 完成 / `✗` 失败）并按实时关注权重排序：工具按运行中 → 失败 → 频次展示（`◐ exec ×2 | ✓ apply_patch ×1`），扩展行仅展示本次活跃的 `◐ Agents (1/2)`、`◐ MCPs (2)` 与 `✓ Skills (2)` 并受 `maxItemsPerLine` 控制（0 调用项隐藏，全量已加载清单保留在 `watch` / `-p` / Markdown）
 - **明细行（`tools`、`skills`、`mcps`、`agents`）** — 伴随 ANSI 模式下按宽度紧凑排布具体工具目标、显式（`$`）/隐式（`~`）/已加载 Skills、已挂载（`○`）与已调用（`◐`/`✓`/`✗`）MCP 以及子代理状态，溢出自动折叠为可点击 OSC 8 `+N more`
 
 ### 展示预设
@@ -220,7 +220,7 @@ codex-hud configure --reset
 | `osc8Links` | `boolean` | `true` | 是否在外置 ANSI 终端输出 OSC 8 可点击文件链接（SSH / `NO_COLOR` 下自动关闭）。 |
 | `costCurrency` | `usd` \| `cny` | `usd` | 宿主上报 USD 会话费用的显示币种。 |
 | `usdToCnyRate` | 数值 `0.01..1000` | `7.2` | `costCurrency` 为 `cny` 时使用的纯离线美元兑人民币汇率。 |
-| `maxItemsPerLine` | 整数 `1..12` | `4` *(随预设)* | 伴随明细行触发 `+N more` 折叠前单行最多显示的条目数。 |
+| `maxItemsPerLine` | 整数 `1..12` | `4` *(随预设)* | 活动摘要与伴随明细行触发 `(+N)` / `+N more` 折叠前单行最多显示的条目数。 |
 | `narrowBreakpoint` | 整数 `40..160` | `80` | 触发窄屏紧凑布局的终端列宽阈值。 |
 | `refreshMs` | 整数 `250..10000` | `1000` | `codex-hud watch` 模式的刷新间隔（毫秒）。 |
 | `staleAfterSec` | 整数 `60..86400` | `1800` | 未刷新的配额快照被标记为陈旧的超时秒数。 |
