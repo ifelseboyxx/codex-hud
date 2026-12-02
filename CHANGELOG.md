@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.6.0] - 2026-12-02
+
+### Added
+
+- **Front-Loaded Non-Default Permissions Indicator across All 5 Surfaces (`S1`-`S5`) & CLI `--json`**: Added `src/domain/permissions.ts` (`normalizeApprovalPolicy`, `normalizeSandboxPolicy`, `resolvePermissionsInfo`, `mergePolicyPair`) and `SnapshotViewModel.permissions` to surface non-default Codex execution modes right after the Model capsule without adding extra footer rows (`⏵⏵ YOLO` in bold red / v2 `danger` badge, `⏵ Full Access` and `⏵ Auto-approve` in bold yellow / v2 `warning` badge, and `Read Only` in muted gray / v2 `info` badge), staying silent in default safe mode (`on-request` + `workspace-write`) and respecting the `badges` segment and `zen` / `supplement` presets. Also exposed `permissions` in `codex-hud bar --json` / `tmux --json` and added `HudSeverity` as the shared domain severity type (`src/domain/schema.ts`).
+- **Live MCP, Rollout & Read-Only SQLite Policy Parity**: Decoded `thread.approval` and `thread.permissions` in MCP `StatuslineState` (accepting policy-only cold-start frames), `turn_context` and `thread_settings_applied` (including `{ granular }` approval maps and `{ type: "disabled" | "managed" | "read-only" }` sandboxes) in rollout parsing with `ROLLOUT_PARSER_REV` bumped to `3`, and `threads.{approval_mode,sandbox_policy}` in read-only SQLite discovery prior to turn 1.
+
+### Security
+
+- **Hardened Sandbox Normalization & Atomic Policy-Pair Merging**: Sanitized untrusted `display_name` values before unrestricted-label checks and guarded non-unrestricted `managed`, `external`, and explicit-type sandbox profiles against escape/control/bidi/newline-obfuscated `Full Access` spoofing. Unified atomic policy-pair fallback (`mergePolicyPair`) across both MCP enrichment (`src/mcp/enriched-adapter.ts`) and passive rollout/SQLite collection (`src/collectors/host-adapter.ts`) so partial live or tail-cut policies never splice with stale `danger-full-access` into a false `YOLO`, and collapsed empty post-sanitization policy labels to `null` in `buildSnapshotViewModel`.
+
 ## [v0.5.1] - 2026-12-02
 
 ### Fixed
