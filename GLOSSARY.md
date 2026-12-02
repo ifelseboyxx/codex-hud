@@ -47,7 +47,7 @@ An independently pluggable and reorderable HUD row (`identity`, `usage`, `activi
 _Avoid_: row widget, footer slot
 
 **Inline Segment**:
-An individually toggleable field within a composite HUD row (`model`, `git`, `duration`, `perf`, `badges`, `context`, `quota`, `cost`), grouping identity & performance (`model -> dir+git -> duration -> perf -> badges`) above usage (`context -> quota -> cost`).
+An individually toggleable field within a composite HUD row (`model`, `git`, `duration`, `perf`, `badges`, `context`, `quota`, `cost`), grouping identity & performance (`model -> permissions (when non-default) -> dir+git -> duration -> perf -> badges`) above usage (`context -> quota -> cost`).
 _Avoid_: chip, pill
 
 **Hook Ownership**:

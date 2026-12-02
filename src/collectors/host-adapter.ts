@@ -1,4 +1,5 @@
 import { isSameOrDescendantPath } from '../domain/path-policy.ts';
+import { mergePolicyPair } from '../domain/permissions.ts';
 import type { CollectorId } from '../domain/schema.ts';
 import {
   createEmptySessionState,
@@ -139,6 +140,11 @@ function buildPassiveSessionState(
       ? hookState.runState
       : (acc?.runState ?? (selected?.isLocked ? 'ready' : 'idle'));
 
+  const mergedPolicies = mergePolicyPair(
+    { approvalPolicy: acc?.approvalPolicy ?? null, sandboxPolicy: acc?.sandboxPolicy ?? null },
+    selected !== null ? { approvalPolicy: selected.approvalPolicy, sandboxPolicy: selected.sandboxPolicy } : null,
+  );
+
   return {
     gitCwd: canQueryGit ? cwd : null,
     needsGit: canQueryGit,
@@ -152,8 +158,8 @@ function buildPassiveSessionState(
       model: model ?? hookState?.model ?? null,
       reasoningEffort,
       serviceTier,
-      approvalPolicy: acc?.approvalPolicy ?? null,
-      sandboxPolicy: acc?.sandboxPolicy ?? null,
+      approvalPolicy: mergedPolicies.approvalPolicy,
+      sandboxPolicy: mergedPolicies.sandboxPolicy,
       collaborationMode: acc?.collaborationMode ?? null,
       sameCwdSessionCount: resolution.sameCwdCount,
       context: {

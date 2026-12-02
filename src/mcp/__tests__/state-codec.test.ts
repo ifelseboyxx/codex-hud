@@ -34,4 +34,27 @@ void describe('mcp/state-codec: Codex StatuslineState decoding', () => {
     assert.ok(decoded.sandboxPolicy !== null && decoded.sandboxPolicy.length <= 24);
     assert.equal(decoded.sandboxPolicy.includes('\x07'), false);
   });
+
+  void it('decodes disabled permissions as danger-full-access regardless of display_name and accepts policy-only frames', () => {
+    const yoloDecoded = decodeStatuslineState(
+      {
+        [STATUSLINE_META_KEY]: {
+          app: { cli_version: '0.172.0', display_mode: 'standard' },
+          account: { rate_limits: [] },
+          thread: {
+            agent: { state: 'ready' },
+            model: {},
+            workspace: {},
+            usage: { context: {} },
+            approval: { policy: 'never', reviewer: 'user' },
+            permissions: { display_name: 'Localized Custom Name', type: 'disabled' },
+          },
+        },
+      },
+      1_700_000_000_000,
+    );
+    assert.ok(yoloDecoded !== null);
+    assert.equal(yoloDecoded.approvalPolicy, 'never');
+    assert.equal(yoloDecoded.sandboxPolicy, 'danger-full-access');
+  });
 });

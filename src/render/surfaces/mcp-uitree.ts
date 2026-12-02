@@ -6,6 +6,7 @@
  */
 import { isSemverAtLeast, MIN_MCP_V2_SEMVER } from '../../domain/guards.ts';
 import type { ResolvedQuotaWindow } from '../../domain/quota.ts';
+import type { HudSeverity } from '../../domain/schema.ts';
 import { formatSessionElapsed, formatTpsText, formatTtftMs } from '../../domain/telemetry.ts';
 import type { ResolvedGitInfo, SnapshotViewModel } from '../../domain/view-model.ts';
 import { MAX_PLAIN_SUMMARY_INLINE_ITEMS } from '../lines/activity.ts';
@@ -161,12 +162,31 @@ function buildPerfNode(vm: SnapshotViewModel): UiTreeNode | null {
   return { type: 'text', children };
 }
 
+function uiSeverityColor(severity: HudSeverity): UiTreeColor {
+  return severity === 'danger' ? 'red' : severity === 'warning' ? 'yellow' : 'status-metadata';
+}
+
+function buildPermissionsNode(vm: SnapshotViewModel, useV2: boolean): UiTreeNode | null {
+  if (vm.permissions === null) return null;
+  const { label, severity } = vm.permissions;
+  if (useV2) {
+    return { type: 'badge', props: { color: severity }, children: [label] };
+  }
+  const color = uiSeverityColor(severity);
+  return severity === 'info' ? createUiTextNode(label, { color }) : createUiTextNode(label, { color, weight: 'bold' });
+}
+
 function buildIdentityChildren(vm: SnapshotViewModel, useV2: boolean): UiTreeNode[] {
   const segs = vm.enabledSegments;
   const nodes: UiTreeNode[] = [];
 
   if (segs.has('model')) {
     nodes.push(buildModelNode(vm));
+  }
+
+  if (segs.has('badges')) {
+    const permNode = buildPermissionsNode(vm, useV2);
+    if (permNode !== null) nodes.push(permNode);
   }
 
   if (segs.has('git')) {
@@ -194,9 +214,7 @@ function buildIdentityChildren(vm: SnapshotViewModel, useV2: boolean): UiTreeNod
       if (useV2) {
         nodes.push({ type: 'badge', props: { color: badge.severity }, children: [badge.label] });
       } else {
-        const color: UiTreeColor =
-          badge.severity === 'danger' ? 'red' : badge.severity === 'warning' ? 'yellow' : 'status-metadata';
-        nodes.push(createUiTextNode(`[${badge.label}]`, { color, weight: 'bold' }));
+        nodes.push(createUiTextNode(`[${badge.label}]`, { color: uiSeverityColor(badge.severity), weight: 'bold' }));
       }
     }
   }

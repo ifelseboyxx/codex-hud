@@ -3,6 +3,7 @@
  * (docs/host-contracts.md §1, verified against codex-cli 0.172.0 statusline.d.ts).
  */
 import { isFiniteNum, isPlainObject, nonEmptyStr, stripUnsafeKeys } from '../domain/guards.ts';
+import { normalizeApprovalPolicy, normalizeSandboxPolicy } from '../domain/permissions.ts';
 import {
   createEmptySessionState,
   type AgentRunState,
@@ -82,30 +83,6 @@ function parseHostCost(raw: unknown): RawCostMetrics | null {
   return { totalCostUsd, totalCredits };
 }
 
-function sanitizePolicyLabel(raw: string | undefined): string | null {
-  if (raw === undefined) return null;
-  const clean = truncatePlainChars(raw, 24);
-  return clean.length > 0 ? clean : null;
-}
-
-function parseApprovalPolicy(raw: unknown): string | null {
-  const direct = nonEmptyStr(raw);
-  if (direct !== undefined) return sanitizePolicyLabel(direct);
-  if (isPlainObject(raw)) {
-    return sanitizePolicyLabel(nonEmptyStr(raw.policy));
-  }
-  return null;
-}
-
-function parsePermissionsPolicy(raw: unknown): string | null {
-  const direct = nonEmptyStr(raw);
-  if (direct !== undefined) return sanitizePolicyLabel(direct);
-  if (isPlainObject(raw)) {
-    return sanitizePolicyLabel(nonEmptyStr(raw.display_name) ?? nonEmptyStr(raw.type));
-  }
-  return null;
-}
-
 export function decodeStatuslineState(rawMeta: unknown, nowMs: number): SessionState | null {
   if (!isPlainObject(rawMeta)) return null;
   const rawState = rawMeta[STATUSLINE_META_KEY];
@@ -140,6 +117,8 @@ export function decodeStatuslineState(rawMeta: unknown, nowMs: number): SessionS
   const rateLimits = parseMcpRateLimits(account, nowMs);
   const tokenTotals = parseTotalUsage(usage.total);
   const cost = parseHostCost(usage.cost);
+  const approvalPolicy = normalizeApprovalPolicy(thread.approval);
+  const sandboxPolicy = normalizeSandboxPolicy(thread.permissions);
 
   const hasAnySignal =
     model !== null ||
@@ -147,7 +126,9 @@ export function decodeStatuslineState(rawMeta: unknown, nowMs: number): SessionS
     usedTokens !== null ||
     usedPercentage !== null ||
     rateLimits !== null ||
-    cost !== null;
+    cost !== null ||
+    approvalPolicy !== null ||
+    sandboxPolicy !== null;
   if (!hasAnySignal) return null;
 
   return {
@@ -160,8 +141,8 @@ export function decodeStatuslineState(rawMeta: unknown, nowMs: number): SessionS
     model: model !== null ? truncatePlainChars(model, 48) : null,
     reasoningEffort: reasoningEffort !== null ? truncatePlainChars(reasoningEffort, 16) : null,
     serviceTier: serviceTier !== null ? truncatePlainChars(serviceTier, 20) : null,
-    approvalPolicy: parseApprovalPolicy(thread.approval),
-    sandboxPolicy: parsePermissionsPolicy(thread.permissions),
+    approvalPolicy,
+    sandboxPolicy,
     context: {
       usedTokens,
       effectiveWindow,

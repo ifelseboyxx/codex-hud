@@ -3,6 +3,7 @@ import path from 'node:path';
 
 import { isPlainObject, nonEmptyStr, parseIsoTimestampMs } from '../domain/guards.ts';
 import { isSameOrDescendantPath, toComparePath } from '../domain/path-policy.ts';
+import { normalizeApprovalPolicy, normalizeSandboxPolicy } from '../domain/permissions.ts';
 import { truncatePlainChars } from '../domain/text.ts';
 import { lstatIfPresentSync, readRegularFileRangeSync } from '../platform/atomic-fs.ts';
 import type { RuntimeContext } from '../platform/runtime-context.ts';
@@ -25,6 +26,8 @@ export interface DiscoveredCodexSession {
   readonly title: string | null;
   readonly model: string | null;
   readonly reasoningEffort: string | null;
+  readonly approvalPolicy: string | null;
+  readonly sandboxPolicy: string | null;
   readonly createdAtMs: number | null;
   readonly updatedAtMs: number;
   readonly isLocked: boolean;
@@ -130,6 +133,8 @@ function queryStateSqliteSessions(
         colSet.has('title') ? 'title' : 'NULL AS title',
         colSet.has('model') ? 'model' : 'NULL AS model',
         colSet.has('reasoning_effort') ? 'reasoning_effort' : 'NULL AS reasoning_effort',
+        colSet.has('approval_mode') ? 'approval_mode' : 'NULL AS approval_mode',
+        colSet.has('sandbox_policy') ? 'sandbox_policy' : 'NULL AS sandbox_policy',
         colSet.has('created_at') ? 'created_at' : 'NULL AS created_at',
         `${recencyExpr} AS recency_ts`,
         colSet.has('thread_source') ? 'thread_source' : 'NULL AS thread_source',
@@ -189,6 +194,8 @@ function queryStateSqliteSessions(
       title: rawTitle !== null ? truncatePlainChars(rawTitle, 80) : null,
       model: nonEmptyStr(row.model) ?? null,
       reasoningEffort: nonEmptyStr(row.reasoning_effort) ?? null,
+      approvalPolicy: normalizeApprovalPolicy(row.approval_mode),
+      sandboxPolicy: normalizeSandboxPolicy(row.sandbox_policy),
       createdAtMs,
       updatedAtMs,
       isLocked: lockIds.has(threadId),
@@ -287,6 +294,8 @@ function scanRolloutDirectorySessions(
       title: null,
       model: null,
       reasoningEffort: null,
+      approvalPolicy: null,
+      sandboxPolicy: null,
       createdAtMs: meta.createdAtMs,
       updatedAtMs: item.mtimeMs,
       isLocked: lockIds.has(threadId),
@@ -320,6 +329,8 @@ export function listRecentCodexSessions(
           title: existing.title ?? s.title,
           model: existing.model ?? s.model,
           reasoningEffort: existing.reasoningEffort ?? s.reasoningEffort,
+          approvalPolicy: existing.approvalPolicy ?? s.approvalPolicy,
+          sandboxPolicy: existing.sandboxPolicy ?? s.sandboxPolicy,
           createdAtMs: existing.createdAtMs ?? s.createdAtMs,
           updatedAtMs: Math.max(existing.updatedAtMs, s.updatedAtMs),
           isSubagent: existing.isSubagent || s.isSubagent,

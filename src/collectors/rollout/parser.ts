@@ -4,6 +4,7 @@
  * tool_input, tool_response, file diffs, and assistant text are discarded immediately per line.
  */
 import { isFiniteNum, isPlainObject, isSafeObjectKey, nonEmptyStr, parseIsoTimestampMs } from '../../domain/guards.ts';
+import { normalizeApprovalPolicy, normalizeSandboxPolicy } from '../../domain/permissions.ts';
 import type { ActivityItemStatus, RawRequestUsageSample, RawTokenTotals } from '../../domain/session-state.ts';
 import { computeDecodeTokensPerSec } from '../../domain/telemetry.ts';
 import { truncatePlainChars } from '../../domain/text.ts';
@@ -69,15 +70,6 @@ function recordRequestUsageSample(acc: RolloutAccumulator, usage: RawTokenTotals
     acc.latestRequestUsage = nextSample;
     acc.compactedSinceLastNonZero = false;
   }
-}
-
-function formatPolicyLabel(raw: unknown): string | null {
-  if (typeof raw === 'string') return truncatePlainChars(raw, 24);
-  if (isPlainObject(raw)) {
-    const kind = nonEmptyStr(raw.type) ?? nonEmptyStr(raw.mode);
-    if (kind !== undefined) return truncatePlainChars(kind, 24);
-  }
-  return null;
 }
 
 function applyWorldState(acc: RolloutAccumulator, payload: Record<string, unknown>): void {
@@ -460,8 +452,8 @@ export function foldRolloutJsonLine(acc: RolloutAccumulator, line: string): void
     acc.model = nonEmptyStr(payload.model) ?? acc.model;
     acc.reasoningEffort = nonEmptyStr(payload.effort) ?? acc.reasoningEffort;
     acc.cwd = nonEmptyStr(payload.cwd) ?? acc.cwd;
-    acc.approvalPolicy = formatPolicyLabel(payload.approval_policy) ?? acc.approvalPolicy;
-    acc.sandboxPolicy = formatPolicyLabel(payload.sandbox_policy) ?? acc.sandboxPolicy;
+    acc.approvalPolicy = normalizeApprovalPolicy(payload.approval_policy) ?? acc.approvalPolicy;
+    acc.sandboxPolicy = normalizeSandboxPolicy(payload.sandbox_policy) ?? acc.sandboxPolicy;
     if (isPlainObject(payload.collaboration_mode)) {
       acc.collaborationMode = nonEmptyStr(payload.collaboration_mode.mode) ?? acc.collaborationMode;
     }
@@ -470,8 +462,8 @@ export function foldRolloutJsonLine(acc: RolloutAccumulator, line: string): void
     acc.model = nonEmptyStr(settings.model) ?? acc.model;
     acc.reasoningEffort = nonEmptyStr(settings.reasoning_effort) ?? acc.reasoningEffort;
     acc.serviceTier = nonEmptyStr(settings.service_tier) ?? acc.serviceTier;
-    acc.approvalPolicy = formatPolicyLabel(settings.approval_policy) ?? acc.approvalPolicy;
-    acc.sandboxPolicy = formatPolicyLabel(settings.sandbox_policy) ?? acc.sandboxPolicy;
+    acc.approvalPolicy = normalizeApprovalPolicy(settings.approval_policy) ?? acc.approvalPolicy;
+    acc.sandboxPolicy = normalizeSandboxPolicy(settings.sandbox_policy) ?? acc.sandboxPolicy;
     if (isPlainObject(settings.collaboration_mode)) {
       acc.collaborationMode = nonEmptyStr(settings.collaboration_mode.mode) ?? acc.collaborationMode;
     }

@@ -1,3 +1,4 @@
+import type { HudSeverity } from '../../domain/schema.ts';
 import { formatSessionElapsed, formatTpsText, formatTtftMs } from '../../domain/telemetry.ts';
 import type { ResolvedGitInfo, ResolvedModelInfo, SnapshotViewModel } from '../../domain/view-model.ts';
 import { type AnsiPalette, truncateToWidth, visibleLen } from '../ansi.ts';
@@ -151,11 +152,22 @@ function formatPerfAnsi(vm: SnapshotViewModel, p: AnsiPalette): string | null {
   return parts.length > 0 ? parts.join(` ${p.gray}·${p.reset} `) : null;
 }
 
+function ansiSeverityColor(severity: HudSeverity, p: AnsiPalette): string {
+  return severity === 'danger' ? p.red : severity === 'warning' ? p.yellow : p.gray;
+}
+
+export function formatPermissionsAnsi(vm: SnapshotViewModel, p: AnsiPalette): string | null {
+  if (vm.permissions === null) return null;
+  const { label, severity } = vm.permissions;
+  const color = ansiSeverityColor(severity, p);
+  return severity === 'info' ? `${color}${label}${p.reset}` : `${p.bold}${color}${label}${p.reset}`;
+}
+
 function formatBadgesAnsi(vm: SnapshotViewModel, p: AnsiPalette): string | null {
   if (vm.badges.length === 0) return null;
   return vm.badges
     .map((badge) => {
-      const color = badge.severity === 'danger' ? p.red : badge.severity === 'warning' ? p.yellow : p.gray;
+      const color = ansiSeverityColor(badge.severity, p);
       return `${p.bold}${color}[${badge.label}]${p.reset}`;
     })
     .join(' ');
@@ -185,6 +197,10 @@ export function renderIdentityLines(vm: SnapshotViewModel, palette: AnsiPalette)
   const primaryParts: string[] = [];
   if (segs.has('model')) {
     primaryParts.push(formatModelAnsi(vm, palette));
+  }
+  if (segs.has('badges')) {
+    const perms = formatPermissionsAnsi(vm, palette);
+    if (perms !== null) primaryParts.push(perms);
   }
   if (segs.has('git')) {
     const loc = formatLocationAnsi(vm, palette);

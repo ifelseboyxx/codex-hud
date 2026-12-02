@@ -3,6 +3,7 @@ import {
   createPassiveRolloutAdapter,
   type TelemetrySource,
 } from '../collectors/host-adapter.ts';
+import { mergePolicyPair } from '../domain/permissions.ts';
 import type { SessionState } from '../domain/session-state.ts';
 import type { RuntimeContext } from '../platform/runtime-context.ts';
 
@@ -34,9 +35,15 @@ function mergeMcpAndEnrichmentState(mcpState: SessionState, enrichment: SessionS
     };
   }
 
+  const mergedPolicies = mergePolicyPair(
+    { approvalPolicy: mcpState.approvalPolicy, sandboxPolicy: mcpState.sandboxPolicy },
+    { approvalPolicy: enrichment.approvalPolicy, sandboxPolicy: enrichment.sandboxPolicy },
+  );
   return {
     ...mcpState,
     threadTitle: mcpState.threadTitle ?? enrichment.threadTitle,
+    approvalPolicy: mergedPolicies.approvalPolicy,
+    sandboxPolicy: mergedPolicies.sandboxPolicy,
     collaborationMode: mcpState.collaborationMode ?? enrichment.collaborationMode,
     context: {
       usedTokens: mcpState.context.usedTokens ?? enrichment.context.usedTokens,

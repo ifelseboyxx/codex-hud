@@ -1,7 +1,8 @@
 import { aggregateSessionActivity, type AggregatedActivity } from './activity.ts';
 import { isFiniteNum } from './guards.ts';
+import { MAX_POLICY_LABEL_CHARS, resolvePermissionsInfo, type ResolvedPermissionsInfo } from './permissions.ts';
 import { resolveQuotaState, type ResolvedQuotaState } from './quota.ts';
-import type { EffectiveConfig, InlineSegmentId, LineModuleId } from './schema.ts';
+import type { EffectiveConfig, HudSeverity, InlineSegmentId, LineModuleId } from './schema.ts';
 import type { AgentRunState, SessionSource, SessionState } from './session-state.ts';
 import {
   resolveContextTelemetry,
@@ -14,7 +15,7 @@ import {
 import { sanitizeTerminalLabel, truncatePlainChars } from './text.ts';
 
 export type HudBadgeId = 'approval' | 'cache-anomaly' | 'multi-session' | 'stale-quota' | 'compacted';
-export type HudBadgeSeverity = 'info' | 'warning' | 'danger';
+export type HudBadgeSeverity = HudSeverity;
 
 export interface HudBadge {
   readonly id: HudBadgeId;
@@ -61,6 +62,7 @@ export interface SnapshotViewModel {
   readonly cwdBasename: string | null;
   readonly runState: AgentRunState;
   readonly model: ResolvedModelInfo;
+  readonly permissions: ResolvedPermissionsInfo | null;
   readonly git: ResolvedGitInfo | null;
   readonly context: ResolvedContextTelemetry;
   readonly quota: ResolvedQuotaState | null;
@@ -233,6 +235,14 @@ export function buildSnapshotViewModel(state: SessionState, config: EffectiveCon
   const elapsedSeconds =
     sessionStartedAtMs !== null ? Math.max(0, Math.floor((nowMs - sessionStartedAtMs) / 1000)) : null;
 
+  const rawApprovalPolicy =
+    state.approvalPolicy !== null ? truncatePlainChars(state.approvalPolicy, MAX_POLICY_LABEL_CHARS) : null;
+  const rawSandboxPolicy =
+    state.sandboxPolicy !== null ? truncatePlainChars(state.sandboxPolicy, MAX_POLICY_LABEL_CHARS) : null;
+  const approvalPolicy = rawApprovalPolicy !== null && rawApprovalPolicy.length > 0 ? rawApprovalPolicy : null;
+  const sandboxPolicy = rawSandboxPolicy !== null && rawSandboxPolicy.length > 0 ? rawSandboxPolicy : null;
+  const permissions = resolvePermissionsInfo(approvalPolicy, sandboxPolicy);
+
   return {
     generatedAtMs: Math.floor(nowMs),
     sessionStartedAtMs,
@@ -249,9 +259,10 @@ export function buildSnapshotViewModel(state: SessionState, config: EffectiveCon
       effort: effort !== null && effort.length > 0 ? effort : null,
       serviceTier: normalizeServiceTier(state.serviceTier),
       mode: collabMode !== null && collabMode.length > 0 ? collabMode : null,
-      approvalPolicy: state.approvalPolicy !== null ? truncatePlainChars(state.approvalPolicy, 24) : null,
-      sandboxPolicy: state.sandboxPolicy !== null ? truncatePlainChars(state.sandboxPolicy, 24) : null,
+      approvalPolicy,
+      sandboxPolicy,
     },
+    permissions,
     git,
     context,
     quota,

@@ -55,7 +55,7 @@ MCPs (3): ◐ context7:query-docs | ✓ github:get_pr | ○ sqlite
 Agents: ◐ security_audit:reviewer (gpt-5.3-codex) | ✓ test_runner:verifier (gpt-5.3-codex)
 ```
 
-- **身份与遥测（`identity`）** — 带推理档位图标（`◔ low` / `◑ medium` / `◕ high` / `● xhigh` / `✦ max`）与 `Fast` 标识的模型胶囊、工作区目录名与无锁 Git 紧凑状态（`codex-hud git:(main +!?$ ↑1)`，含 `=+!->?$` 脏/stash 标与 `↑↓`）、会话已持续耗时（`◷ 15m` / `◷ 10h 35m`）、模型解码速度（`52.4 token/s`）、上轮首字延迟（`TTFT 2.5s`）、单轮缓存命中率（`Cache 98%` 及骤降 `!` 告警）与状态徽章（`[! Approval]`、`[cmp:N]`、`[! Cache -Npp]`）
+- **身份与遥测（`identity`）** — 带推理档位图标（`◔ low` / `◑ medium` / `◕ high` / `● xhigh` / `✦ max`）与 `Fast` 标识的模型胶囊、紧跟模型右侧的非默认权限提示（`⏵⏵ YOLO` / `⏵ Full Access` / `⏵ Auto-approve` / `Read Only`，默认安全态静默隐藏）、工作区目录名与无锁 Git 紧凑状态（`codex-hud git:(main +!?$ ↑1)`，含 `=+!->?$` 脏/stash 标与 `↑↓`）、会话已持续耗时（`◷ 15m` / `◷ 10h 35m`）、模型解码速度（`52.4 token/s`）、上轮首字延迟（`TTFT 2.5s`）、单轮缓存命中率（`Cache 98%` 及骤降 `!` 告警）与状态徽章（`[! Approval]`、`[cmp:N]`、`[! Cache -Npp]`）
 - **用量（`usage`）** — 随占用变色的 10 格上下文进度条（`Context ███░░░░░░░ 34% (162k/475k)`）、5h/7d 剩余配额倒计时与超速耗尽预测（`5h: 76% left (3h15m) | 7d: 42% left (4d7h · ~0% 1d23h)`，已过期显示 `(reset)`，满额 `100%` 自动省略括号）及宿主上报的会话费用（支持离线美元/人民币换算）
 - **活动摘要（`activity`）** — 合并在第 3 行展示本会话实际激活的 Skills（含显式 `$skill` 与成功执行的 `rtk read`/shell 读 `SKILL.md`）、已成功挂载及调用中的外部 MCP（过滤 `codex_apps`/`codex_tui`/`codex_hud`/`node_repl`/`cua_repl` 内置命名空间）与子代理，统一左置状态图标（`◐` 运行中 / `✗` 失败 / `✓` 已加载/完成）并按实时关注权重排序（`运行+失败 -> 运行中 -> 失败 -> Skills -> MCPs -> Agents`），受 `maxItemsPerLine` 控制；底层内置工具明细保留在伴随 `tools` 行、关闭 `activity` 的独立预设（如 `agents`）以及 `watch` / `-p` / Markdown 中查看
 - **明细行（`tools`、`skills`、`mcps`、`agents`）** — 伴随 ANSI 模式下按宽度紧凑排布具体工具目标、显式（`$`）/隐式（`~`）/已加载 Skills、已挂载（`○`）与已调用（`◐`/`✓`/`✗`）MCP 以及子代理状态，溢出自动折叠为可点击 OSC 8 `+N more`
@@ -85,6 +85,7 @@ Agents: ◐ security_audit:reviewer (gpt-5.3-codex) | ✓ test_runner:verifier (
 | **解码速率（`token/s`）** | Rollout `item_completed(AgentMessage)` | **Approx（可见文本）** | 强制 `dur_ms >= 200 && tokens >= 16` 屏蔽 1ms flush 极值 |
 | **Tools / MCPs / Skills / Agents** | Rollout 流式事件 + 可选异步 Hook | **Exact**（显式 `$skill`）/ **Approx**（隐式读 `SKILL.md`） | 严禁仅凭 `thread_spawn_edges.status = 'open'` 误判运行中 |
 | **费用（Cost / Credits）** | 仅 MCP `StatuslineState.thread.usage.cost` | **Exact（宿主上报）** | 无内置静态价目表；支持按 `usdToCnyRate` 离线换算人民币 |
+| **权限模式（`⏵⏵ YOLO`）** | MCP `StatuslineState`（`thread.approval` + `thread.permissions`）/ Rollout `turn_context` 与 `thread_settings_applied` / SQLite `threads` | **Exact** | 紧跟模型胶囊右侧前置高亮（`⏵⏵ YOLO` 红、`⏵ Full Access` / `⏵ Auto-approve` 黄、`Read Only` 灰），不增加行数且窄屏不截断；默认安全态（`on-request` + `workspace-write`）静默隐藏 |
 | **`! Approval` 审批提示** | 可选 `PermissionRequest` Hook | **Hooks-Only** | `PostToolUse` / `Stop` / `Interrupt` / `SessionEnd` 自动清除防卡死 |
 
 </details>

@@ -21,7 +21,7 @@ export interface OpenToolCall {
   readonly startedAtMs: number;
 }
 
-export const ROLLOUT_PARSER_REV: number = 2;
+export const ROLLOUT_PARSER_REV: number = 3;
 
 export interface RolloutAccumulator {
   v: 1;

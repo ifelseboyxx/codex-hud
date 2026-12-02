@@ -97,6 +97,13 @@ export function renderMarkdownSnapshot(
   if (hasIdentity && segs.has('model') && vm.model.name !== null) {
     pushBoth(`- **Model**: ${formatMdCodeSpan(formatModelPlain(vm.model, vm.runState))}`);
   }
+  if (hasIdentity && segs.has('badges') && vm.permissions !== null) {
+    const detailParts: string[] = [];
+    if (vm.model.approvalPolicy !== null) detailParts.push(`approval: ${formatMdCodeSpan(vm.model.approvalPolicy)}`);
+    if (vm.model.sandboxPolicy !== null) detailParts.push(`sandbox: ${formatMdCodeSpan(vm.model.sandboxPolicy)}`);
+    const detailSuffix = detailParts.length > 0 ? ` (${detailParts.join(', ')})` : '';
+    pushBoth(`- **Permissions**: ${formatMdCodeSpan(vm.permissions.label)}${detailSuffix}`);
+  }
   if (hasIdentity && segs.has('git')) {
     const loc = formatLocationPlain(vm.cwdBasename, vm.git);
     if (loc.length > 0) pushBoth(`- **Git**: ${formatMdCodeSpan(loc)}`);

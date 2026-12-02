@@ -1,3 +1,4 @@
+import type { HudSeverity } from '../../domain/schema.ts';
 import { formatSessionElapsed } from '../../domain/telemetry.ts';
 import { escapeTmuxText } from '../../domain/text.ts';
 import type { SnapshotViewModel } from '../../domain/view-model.ts';
@@ -23,6 +24,10 @@ function tmuxRemainingColor(pct: number): string {
   return 'fg=green';
 }
 
+function tmuxSeverityStyle(severity: HudSeverity): string {
+  return severity === 'danger' ? 'fg=red,bold' : severity === 'warning' ? 'fg=yellow,bold' : 'fg=colour245';
+}
+
 export function renderTmuxBar(vm: SnapshotViewModel): string {
   const colored = vm.config.resolvedColorMode !== 'none';
   const segs = vm.enabledSegments;
@@ -32,6 +37,9 @@ export function renderTmuxBar(vm: SnapshotViewModel): string {
     if (segs.has('model')) {
       const label = formatModelPlain(vm.model, vm.runState);
       parts.push(tmuxStyle(vm.model.name !== null ? 'fg=cyan,bold' : 'fg=colour245', label, colored));
+    }
+    if (segs.has('badges') && vm.permissions !== null) {
+      parts.push(tmuxStyle(tmuxSeverityStyle(vm.permissions.severity), vm.permissions.label, colored));
     }
     if (segs.has('git')) {
       const loc = formatLocationPlain(vm.cwdBasename, vm.git);
@@ -55,13 +63,7 @@ export function renderTmuxBar(vm: SnapshotViewModel): string {
     }
     if (segs.has('badges')) {
       for (const badge of vm.badges) {
-        const style =
-          badge.severity === 'danger'
-            ? 'fg=red,bold'
-            : badge.severity === 'warning'
-              ? 'fg=yellow,bold'
-              : 'fg=colour245';
-        parts.push(tmuxStyle(style, `[${badge.label}]`, colored));
+        parts.push(tmuxStyle(tmuxSeverityStyle(badge.severity), `[${badge.label}]`, colored));
       }
     }
   }

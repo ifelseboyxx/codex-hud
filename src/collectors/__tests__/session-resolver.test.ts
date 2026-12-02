@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 
 import { createRuntimeContext } from '../../platform/runtime-context.ts';
+import { createPassiveRolloutAdapter } from '../host-adapter.ts';
 import { listRecentCodexSessions } from '../session-resolver.ts';
 
 const requireModule = createRequire(import.meta.url);
@@ -70,6 +71,157 @@ void describe('collectors/session-resolver: Codex 0.172.0 state_*.sqlite session
       assert.equal(sessions[0]?.updatedAtMs, 1700000009000);
       assert.equal(sessions[0]?.title, 'Newer Name');
       assert.equal(sessions[1]?.updatedAtMs, 1700000005000);
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  void it('propagates SQLite approval_mode and sandbox_policy before rollout turn_context exists', () => {
+    const base = mkdtempSync(path.join(os.tmpdir(), 'codex-hud-resolver-policy-'));
+    try {
+      const codexHome = path.join(base, 'codex');
+      const hudHome = path.join(base, 'hud');
+      mkdirSync(codexHome, { recursive: true });
+      const dbPath = path.join(codexHome, 'state_5.sqlite');
+      const db = new sqliteMod.DatabaseSync(dbPath);
+      db.exec(`
+        CREATE TABLE threads (
+          id TEXT PRIMARY KEY,
+          rollout_path TEXT NOT NULL,
+          cwd TEXT NOT NULL,
+          title TEXT NOT NULL,
+          approval_mode TEXT NOT NULL,
+          sandbox_policy TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL,
+          source TEXT NOT NULL
+        );
+        INSERT INTO threads VALUES
+          ('t-yolo', '', '/ws/yolo', 'Yolo Session', 'never', '{"type":"disabled"}', 1700000001, 1700000005, 'cli');
+      `);
+      db.close();
+
+      const beforeEntries = readdirSync(codexHome).sort();
+      const ctx = createRuntimeContext({
+        cwd: '/ws/yolo',
+        homedir: base,
+        env: {
+          HOME: base,
+          USERPROFILE: base,
+          APPDATA: hudHome,
+          LOCALAPPDATA: hudHome,
+          CODEX_HOME: codexHome,
+          XDG_CONFIG_HOME: hudHome,
+          XDG_CACHE_HOME: hudHome,
+        },
+        tmpdir: os.tmpdir(),
+        nowMs: () => 1700000010000,
+      });
+
+      const sessions = listRecentCodexSessions(ctx, { includeSqliteFallback: true });
+      assert.equal(sessions[0]?.approvalPolicy, 'never');
+      assert.equal(sessions[0]?.sandboxPolicy, 'danger-full-access');
+
+      const passiveState = createPassiveRolloutAdapter().collect(ctx, {
+        targetCwd: '/ws/yolo',
+        includeSqliteFallback: true,
+        requiredCollectors: new Set(['rollout']),
+      });
+      assert.equal(passiveState.approvalPolicy, 'never');
+      assert.equal(passiveState.sandboxPolicy, 'danger-full-access');
+      assert.deepEqual(readdirSync(codexHome).sort(), beforeEntries);
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  void it('does not splice a partial rollout policy with stale SQLite danger-full-access', () => {
+    const base = mkdtempSync(path.join(os.tmpdir(), 'codex-hud-resolver-atomic-'));
+    try {
+      const codexHome = path.join(base, 'codex');
+      const hudHome = path.join(base, 'hud');
+      const dayDir = path.join(codexHome, 'sessions', '2026', '11', '28');
+      mkdirSync(dayDir, { recursive: true });
+
+      const rolloutPath = path.join(dayDir, 'rollout-2026-11-28T10-00-00-t-partial.jsonl');
+      writeFileSync(
+        rolloutPath,
+        `${JSON.stringify({
+          timestamp: '2026-11-28T10:00:00.000Z',
+          type: 'session_meta',
+          payload: { id: 't-partial', cwd: '/ws/partial' },
+        })}\n`,
+        'utf8',
+      );
+
+      const dbPath = path.join(codexHome, 'state_5.sqlite');
+      const db = new sqliteMod.DatabaseSync(dbPath);
+      db.exec(`
+        CREATE TABLE threads (
+          id TEXT PRIMARY KEY,
+          rollout_path TEXT NOT NULL,
+          cwd TEXT NOT NULL,
+          title TEXT NOT NULL,
+          approval_mode TEXT NOT NULL,
+          sandbox_policy TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL,
+          source TEXT NOT NULL
+        );
+        INSERT INTO threads VALUES
+          ('t-partial', '${rolloutPath.replaceAll("'", "''")}', '/ws/partial', 'Partial', 'never', '{"type":"disabled"}', 1700000001, 1700000005, 'cli');
+      `);
+      db.close();
+
+      const ctx = createRuntimeContext({
+        cwd: '/ws/partial',
+        homedir: base,
+        env: {
+          HOME: base,
+          USERPROFILE: base,
+          APPDATA: hudHome,
+          LOCALAPPDATA: hudHome,
+          CODEX_HOME: codexHome,
+          XDG_CONFIG_HOME: hudHome,
+          XDG_CACHE_HOME: hudHome,
+        },
+        tmpdir: os.tmpdir(),
+        nowMs: () => 1700000010000,
+      });
+
+      // Positive control: before rollout records any policy, SQLite fallback provides the pair atomically.
+      const beforePolicy = createPassiveRolloutAdapter().collect(ctx, {
+        targetCwd: '/ws/partial',
+        includeSqliteFallback: true,
+        requiredCollectors: new Set(['rollout']),
+      });
+      assert.equal(beforePolicy.approvalPolicy, 'never');
+      assert.equal(beforePolicy.sandboxPolicy, 'danger-full-access');
+
+      // Once rollout emits only approval_policy, stale SQLite sandbox_policy must not splice into YOLO.
+      writeFileSync(
+        rolloutPath,
+        [
+          JSON.stringify({
+            timestamp: '2026-11-28T10:00:00.000Z',
+            type: 'session_meta',
+            payload: { id: 't-partial', cwd: '/ws/partial' },
+          }),
+          JSON.stringify({
+            timestamp: '2026-11-28T10:00:02.000Z',
+            type: 'thread_settings_applied',
+            payload: { thread_settings: { approval_policy: 'never' } },
+          }),
+        ].join('\n') + '\n',
+        'utf8',
+      );
+      const afterPartial = createPassiveRolloutAdapter().collect(ctx, {
+        targetCwd: '/ws/partial',
+        includeSqliteFallback: true,
+        requiredCollectors: new Set(['rollout']),
+      });
+      assert.equal(afterPartial.approvalPolicy, 'never');
+      assert.equal(afterPartial.sandboxPolicy, null);
     } finally {
       rmSync(base, { recursive: true, force: true });
     }

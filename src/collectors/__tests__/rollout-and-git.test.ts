@@ -233,4 +233,73 @@ void describe('collectors: rollout incremental parser and git porcelain v2', () 
       rmSync(base, { recursive: true, force: true });
     }
   });
+
+  void it('parses YOLO, granular approval, and disabled or read-only sandbox transitions incrementally across rollout events', () => {
+    const base = mkdtempSync(path.join(os.tmpdir(), 'codex-hud-rollout-policy-'));
+    try {
+      const codexHome = path.join(base, 'codex');
+      const hudCache = path.join(base, 'cache');
+      const dayDir = path.join(codexHome, 'sessions', '2026', '11', '28');
+      mkdirSync(dayDir, { recursive: true });
+
+      const yoloFile = path.join(dayDir, 'rollout-2026-11-28T10-00-00-yolo.jsonl');
+      writeFileSync(
+        yoloFile,
+        `${JSON.stringify({
+          timestamp: '2026-11-28T10:00:00.000Z',
+          type: 'turn_context',
+          payload: {
+            model: 'gpt-5.4',
+            approval_policy: 'never',
+            sandbox_policy: { type: 'danger-full-access' },
+          },
+        })}\n`,
+        'utf8',
+      );
+
+      const initialSnap = readRolloutTelemetry(yoloFile, { codexHome, hudCacheDir: hudCache });
+      assert.ok(initialSnap !== null);
+      assert.equal(initialSnap.acc.approvalPolicy, 'never');
+      assert.equal(initialSnap.acc.sandboxPolicy, 'danger-full-access');
+
+      appendFileSync(
+        yoloFile,
+        `${JSON.stringify({
+          timestamp: '2026-11-28T10:00:01.000Z',
+          type: 'turn_context',
+          payload: {
+            approval_policy: 'on-request',
+            sandbox_policy: { type: 'read-only' },
+          },
+        })}\n`,
+        'utf8',
+      );
+      const readOnlySnap = readRolloutTelemetry(yoloFile, { codexHome, hudCacheDir: hudCache });
+      assert.ok(readOnlySnap !== null);
+      assert.equal(readOnlySnap.acc.approvalPolicy, 'on-request');
+      assert.equal(readOnlySnap.acc.sandboxPolicy, 'read-only');
+
+      appendFileSync(
+        yoloFile,
+        `${JSON.stringify({
+          timestamp: '2026-11-28T10:00:02.000Z',
+          type: 'thread_settings_applied',
+          payload: {
+            thread_settings: {
+              approval_policy: { granular: { sandbox_approval: false, rules: false } },
+              sandbox_policy: { type: 'disabled' },
+            },
+          },
+        })}\n`,
+        'utf8',
+      );
+
+      const updatedSnap = readRolloutTelemetry(yoloFile, { codexHome, hudCacheDir: hudCache });
+      assert.ok(updatedSnap !== null);
+      assert.equal(updatedSnap.acc.approvalPolicy, 'granular');
+      assert.equal(updatedSnap.acc.sandboxPolicy, 'danger-full-access');
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
 });

@@ -1,4 +1,5 @@
 export type CollectorId = 'rollout' | 'git' | 'hooks' | 'sessionIndex' | 'modelsCache';
+export type HudSeverity = 'info' | 'warning' | 'danger';
 
 export interface LineModuleSpec {
   readonly id: LineModuleId;
@@ -79,7 +80,7 @@ export const INLINE_SEGMENTS: readonly InlineSegmentSpec[] = [
     id: 'badges',
     label: 'Badges',
     lineId: 'identity',
-    description: 'Approval, cache anomaly, compaction, and multi-session badges',
+    description: 'Permissions mode (YOLO), approval, cache anomaly, compaction, and multi-session badges',
   },
   { id: 'context', label: 'Context', lineId: 'usage', description: 'Context progress bar and effective token budget' },
   {

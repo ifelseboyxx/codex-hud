@@ -2,7 +2,12 @@ import { formatDurationMs, formatSessionElapsed } from '../../domain/telemetry.t
 import type { SnapshotViewModel } from '../../domain/view-model.ts';
 import { getAnsiPalette, renderProgressBar, truncateToWidth } from '../ansi.ts';
 import { formatInvokedTotal } from '../lines/activity.ts';
-import { formatLocationPlain, formatModelPlain, formatPerfPlainParts } from '../lines/identity.ts';
+import {
+  formatLocationPlain,
+  formatModelPlain,
+  formatPerfPlainParts,
+  formatPermissionsAnsi,
+} from '../lines/identity.ts';
 import { describeContextDisplay, formatQuotaWindowPlain } from '../lines/usage.ts';
 
 export type InspectorTab = 'overview' | 'tools' | 'skills' | 'mcps' | 'agents';
@@ -108,10 +113,17 @@ export function renderInspectorFrame(vm: SnapshotViewModel, options: InspectorRe
   const hasUsage = vm.enabledLines.includes('usage');
   const segs = vm.enabledSegments;
 
-  if (hasIdentity && (segs.has('model') || segs.has('git') || segs.has('duration'))) {
+  if (
+    hasIdentity &&
+    (segs.has('model') || segs.has('git') || segs.has('duration') || (segs.has('badges') && vm.permissions !== null))
+  ) {
     const idParts: string[] = [];
     if (segs.has('model')) {
       idParts.push(`${p.cyan}Model:${p.reset} ${formatModelPlain(vm.model, vm.runState)}`);
+    }
+    if (segs.has('badges')) {
+      const perms = formatPermissionsAnsi(vm, p);
+      if (perms !== null) idParts.push(perms);
     }
     if (segs.has('git')) {
       const loc = formatLocationPlain(vm.cwdBasename, vm.git);

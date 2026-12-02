@@ -28,6 +28,7 @@ export {
   type CostCurrency,
   type EffectiveConfig,
   type HudConfig,
+  type HudSeverity,
   type InlineSegmentId,
   type InlineSegmentSpec,
   type LineModuleId,
@@ -88,6 +89,15 @@ export {
   type ResolvedCostTelemetry,
   type ResolvedPerformanceTelemetry,
 } from './domain/telemetry.ts';
+export {
+  mergePolicyPair,
+  normalizeApprovalPolicy,
+  normalizeSandboxPolicy,
+  resolvePermissionsInfo,
+  type PermissionModeId,
+  type PolicyPair,
+  type ResolvedPermissionsInfo,
+} from './domain/permissions.ts';
 export {
   buildSnapshotViewModel,
   type HudBadge,
