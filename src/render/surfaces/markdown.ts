@@ -1,16 +1,10 @@
-import {
-  formatCompactTokens,
-  formatDurationMs,
-  formatSessionElapsed,
-  formatTpsText,
-  formatTtftMs,
-} from '../../domain/telemetry.ts';
+import { formatDurationMs, formatSessionElapsed, formatTpsText, formatTtftMs } from '../../domain/telemetry.ts';
 import { sanitizeTerminalText } from '../../domain/text.ts';
 import type { SnapshotViewModel } from '../../domain/view-model.ts';
 import { resolveMarkdownFileTargetLink } from '../file-link.ts';
 import { formatInvokedTotal } from '../lines/activity.ts';
 import { formatLocationPlain, formatModelPlain } from '../lines/identity.ts';
-import { formatContextPctText, formatQuotaWindowPlain } from '../lines/usage.ts';
+import { describeContextDisplay, formatQuotaWindowPlain } from '../lines/usage.ts';
 
 export interface MarkdownSnapshotOptions {
   readonly existsRegularFile?: (absPath: string) => boolean;
@@ -137,16 +131,10 @@ export function renderMarkdownSnapshot(
     const badgeStr = vm.badges.map((b) => `[${escapeMdText(b.label)}]`).join(' ');
     pushBoth(`| Alerts | ${badgeStr} |`);
   }
-  if (hasUsage && segs.has('context') && vm.context.usedPercent !== null) {
-    const clamped = Math.max(0, Math.min(100, vm.context.usedPercent));
-    let filled = Math.round((clamped / 100) * 10);
-    if (clamped > 0 && filled === 0) filled = 1;
-    const bar = `${'█'.repeat(filled)}${'░'.repeat(Math.max(0, 10 - filled))}`;
-    const tok =
-      vm.context.usedTokens !== null && vm.context.effectiveWindow !== null
-        ? ` (${formatCompactTokens(vm.context.usedTokens)}/${formatCompactTokens(vm.context.effectiveWindow)})`
-        : '';
-    pushBoth(`| Context | ${bar} ${formatContextPctText(clamped)}${tok} |`);
+  if (hasUsage && segs.has('context')) {
+    const d = describeContextDisplay(vm.context);
+    const tok = d.tokensText !== null ? ` ${d.tokensText}` : '';
+    pushBoth(`| Context | ${d.barText} ${d.pctText}${tok} |`);
   }
   if (hasUsage && segs.has('quota') && vm.quota !== null) {
     for (const win of vm.quota.windows) {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { describe, it } from 'node:test';
@@ -24,7 +25,7 @@ import {
   UITREE_MAX_TEXT_BYTES,
   type UiTreeNode,
 } from '../src/render/surfaces/mcp-uitree.ts';
-import { assertValidCodexUiTreeJson } from './lib/codex-uitree-validator.ts';
+import { assertValidCodexUiTreeJson, renderCodexUiTreeText } from './lib/codex-uitree-validator.ts';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -438,6 +439,57 @@ void describe('PARITY-01 & T-09: MCP statusline protocol, <20ms hot read, <200ms
       server.close();
       stdin.end();
       await server.closed;
+    }
+  });
+
+  void it('renders an empty Context bar on cold-start frames with empty usage.context and updates in place once populated', async () => {
+    const base = mkdtempSync(path.join(os.tmpdir(), 'codex-hud-mcp-cold-'));
+    const codexHome = path.join(base, 'codex-home');
+    mkdirSync(codexHome, { recursive: true });
+    const stdin = new PassThrough();
+    const ctx = createRuntimeContext({
+      env: {
+        HOME: base,
+        USERPROFILE: base,
+        CODEX_HOME: codexHome,
+        XDG_CONFIG_HOME: base,
+        XDG_CACHE_HOME: base,
+        APPDATA: base,
+        LOCALAPPDATA: base,
+      },
+      homedir: base,
+      cwd: base,
+      stdin,
+      nowMs: () => Date.parse('2026-11-28T12:00:00.000Z'),
+      stdout: { write: () => true },
+      stderr: { write: () => true },
+    });
+    const server = createMcpStatuslineServer(ctx, { enrichmentIntervalMs: 60_000 });
+    try {
+      const readTree = (contextObj: Record<string, unknown>): string => {
+        const meta = sampleStatuslineMeta('0.172.0');
+        (
+          meta[STATUSLINE_META_KEY] as { thread: { usage: { context: Record<string, unknown> } } }
+        ).thread.usage.context = contextObj;
+        const res = server.handleRpcMethod('resources/read', { uri: STATUSLINE_RESOURCE_URI, _meta: meta }) as {
+          contents: Array<{ text: string }>;
+        };
+        const raw = res.contents[0]?.text ?? 'null';
+        assertValidCodexUiTreeJson(raw, { allowV2: false });
+        return renderCodexUiTreeText(JSON.parse(raw) as UiTreeNode | null);
+      };
+
+      const coldText = readTree({});
+      assert.ok(coldText.includes('Context ░░░░░░░░░░ 0% │ 5h:'), `expected empty Context before quota:\n${coldText}`);
+      const warmText = readTree({ used_tokens: 172_000, context_window_size: 512_000 });
+      assert.ok(warmText.includes('Context ███░░░░░░░ 34% (172k/512k) │ 5h:'), `expected active Context:\n${warmText}`);
+      assert.equal(coldText.split('\n').length, warmText.split('\n').length);
+      assert.deepEqual(readdirSync(codexHome), []);
+    } finally {
+      server.close();
+      stdin.end();
+      await server.closed;
+      rmSync(base, { recursive: true, force: true });
     }
   });
 });

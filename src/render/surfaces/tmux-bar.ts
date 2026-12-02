@@ -1,11 +1,9 @@
-import { formatCompactTokens, formatSessionElapsed } from '../../domain/telemetry.ts';
+import { formatSessionElapsed } from '../../domain/telemetry.ts';
 import { escapeTmuxText } from '../../domain/text.ts';
 import type { SnapshotViewModel } from '../../domain/view-model.ts';
 import { buildActivitySummaryCategories, formatToolFrequencyLabels } from '../lines/activity.ts';
 import { formatLocationPlain, formatModelPlain, formatPerfPlainParts } from '../lines/identity.ts';
-import { formatContextPctText, formatQuotaWindowPlain } from '../lines/usage.ts';
-
-const TMUX_BAR_WIDTH = 10;
+import { describeContextDisplay, formatQuotaWindowPlain } from '../lines/usage.ts';
 
 function tmuxStyle(style: string, rawText: string, colored: boolean): string {
   const safe = escapeTmuxText(rawText);
@@ -23,13 +21,6 @@ function tmuxRemainingColor(pct: number): string {
   if (pct < 20) return 'fg=red,bold';
   if (pct < 50) return 'fg=yellow';
   return 'fg=green';
-}
-
-function buildTmuxContextBar(pct: number): string {
-  const clamped = Math.max(0, Math.min(100, pct));
-  let filled = Math.round((clamped / 100) * TMUX_BAR_WIDTH);
-  if (clamped > 0 && filled === 0) filled = 1;
-  return `${'█'.repeat(filled)}${'░'.repeat(Math.max(0, TMUX_BAR_WIDTH - filled))}`;
 }
 
 export function renderTmuxBar(vm: SnapshotViewModel): string {
@@ -76,16 +67,11 @@ export function renderTmuxBar(vm: SnapshotViewModel): string {
   }
 
   if (vm.enabledLines.includes('usage')) {
-    if (segs.has('context') && vm.context.usedPercent !== null) {
-      const clamped = Math.max(0, Math.min(100, vm.context.usedPercent));
-      const bar = buildTmuxContextBar(clamped);
-      const tokPart =
-        vm.context.usedTokens !== null && vm.context.effectiveWindow !== null
-          ? ` (${formatCompactTokens(vm.context.usedTokens)}/${formatCompactTokens(vm.context.effectiveWindow)})`
-          : '';
-      parts.push(
-        tmuxStyle(tmuxUsedColor(clamped), `Context ${bar} ${formatContextPctText(clamped)}${tokPart}`, colored),
-      );
+    if (segs.has('context')) {
+      const d = describeContextDisplay(vm.context);
+      const tokPart = d.tokensText !== null ? ` ${d.tokensText}` : '';
+      const style = d.hasProgress ? tmuxUsedColor(d.clampedPercent) : 'fg=colour245';
+      parts.push(tmuxStyle(style, `Context ${d.barText} ${d.pctText}${tokPart}`, colored));
     }
     if (segs.has('quota') && vm.quota !== null && vm.quota.windows.length > 0) {
       const renderedWindows = vm.quota.windows.map((win) =>

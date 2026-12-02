@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { createDefaultHudConfig, resolveEffectiveConfig } from '../src/domain/config.ts';
+import type { EffectiveConfig } from '../src/domain/schema.ts';
+import type { SessionState } from '../src/domain/session-state.ts';
 import { buildSnapshotViewModel } from '../src/domain/view-model.ts';
 import { stripAnsi } from '../src/render/ansi.ts';
 import { createPreviewSessionState, PREVIEW_FIXTURE_NOW_MS } from '../src/render/preview-fixture.ts';
@@ -20,6 +22,19 @@ function assertInOrder(output: string, needles: readonly string[], label: string
     assert.ok(idx > cursor, `${label}: expected '${needle}' after offset ${cursor}, found at ${idx} in:\n${output}`);
     cursor = idx;
   }
+}
+
+function renderFiveSurfaces(state: SessionState, eff: EffectiveConfig): Array<[string, string]> {
+  const vm = buildSnapshotViewModel(state, eff, PREVIEW_FIXTURE_NOW_MS);
+  const vmV2 = buildSnapshotViewModel({ ...state, cliVersion: '0.174.0' }, eff, PREVIEW_FIXTURE_NOW_MS);
+  return [
+    ['S1 v1', renderCodexUiTreeText(renderMcpUiTree(vm))],
+    ['S1 v2', renderCodexUiTreeText(renderMcpUiTree(vmV2))],
+    ['S2', stripAnsi(renderAnsiBar(vm))],
+    ['S3', renderTmuxBar(vm)],
+    ['S4', stripAnsi(renderInspectorFrame(vm))],
+    ['S5', renderMarkdownSnapshot(vm).markdown.replaceAll('\\', '')],
+  ];
 }
 
 void describe('PARITY-01: all 5 surfaces render identical numeric metrics and agy-hud-aligned layout from one SnapshotViewModel', () => {
@@ -356,5 +371,88 @@ void describe('PARITY-01: all 5 surfaces render identical numeric metrics and ag
     assert.ok(manyS1.includes('✓ Skills (14): '), `missing active count Skills (14):\n${manyS1}`);
     assert.ok(manyS1.includes('(+10)'), `missing +10 overflow cap for maxItemsPerLine=4:\n${manyS1}`);
     assert.equal(manyS1.includes('skill-05'), false, `5th skill leaked past maxItemsPerLine=4:\n${manyS1}`);
+  });
+
+  void it('keeps Context visible as an empty 0% bar before tokens or window arrive across all 5 surfaces and narrow S2', () => {
+    const emptyCtxState = {
+      ...createPreviewSessionState(),
+      context: { usedTokens: null, effectiveWindow: null, usedPercentage: null, compactionCount: 0 },
+    };
+    const fullEff = resolveEffectiveConfig(createDefaultHudConfig('full'), {
+      termWidth: 160,
+      detectedColorMode: 'none',
+    });
+    for (const [label, output] of renderFiveSurfaces(emptyCtxState, fullEff)) {
+      assert.ok(output.includes('░░░░░░░░░░ 0%'), `${label}: expected empty Context bar in:\n${output}`);
+      assert.equal(output.includes('0/'), false, `${label}: unexpected denominator when window is unknown:\n${output}`);
+    }
+
+    const narrowEff = resolveEffectiveConfig(createDefaultHudConfig('full'), {
+      termWidth: 60,
+      detectedColorMode: 'none',
+    });
+    const narrowS2 = stripAnsi(renderAnsiBar(buildSnapshotViewModel(emptyCtxState, narrowEff, PREVIEW_FIXTURE_NOW_MS)));
+    assert.ok(narrowS2.includes('Context 0%'), `narrow S2 should keep empty Context visible:\n${narrowS2}`);
+  });
+
+  void it('renders identical muted empty budget bars for null vs explicit 0 usedTokens while highlighting active usage', () => {
+    const base = createPreviewSessionState();
+    const colorEff = resolveEffectiveConfig(createDefaultHudConfig('full'), {
+      termWidth: 160,
+      detectedColorMode: 'ansi16',
+    });
+    const nullTokensState = {
+      ...base,
+      context: { usedTokens: null, effectiveWindow: 512_000, usedPercentage: null, compactionCount: 0 },
+    };
+    const zeroTokensState = {
+      ...base,
+      context: { usedTokens: 0, effectiveWindow: 512_000, usedPercentage: null, compactionCount: 0 },
+    };
+    const activeState = {
+      ...base,
+      context: { usedTokens: 172_000, effectiveWindow: 512_000, usedPercentage: null, compactionCount: 0 },
+    };
+
+    for (const [label, output] of renderFiveSurfaces(nullTokensState, colorEff)) {
+      assert.ok(output.includes('░░░░░░░░░░ 0% (0/512k)'), `${label}: expected empty budget bar in:\n${output}`);
+    }
+    const nullVm = buildSnapshotViewModel(nullTokensState, colorEff, PREVIEW_FIXTURE_NOW_MS);
+    const zeroVm = buildSnapshotViewModel(zeroTokensState, colorEff, PREVIEW_FIXTURE_NOW_MS);
+    const activeVm = buildSnapshotViewModel(activeState, colorEff, PREVIEW_FIXTURE_NOW_MS);
+
+    assert.deepEqual(renderMcpUiTree(zeroVm), renderMcpUiTree(nullVm));
+    assert.equal(renderAnsiBar(zeroVm), renderAnsiBar(nullVm));
+    assert.equal(renderTmuxBar(zeroVm), renderTmuxBar(nullVm));
+    assert.notEqual(renderAnsiBar(activeVm), renderAnsiBar(zeroVm));
+    assert.ok(renderTmuxBar(activeVm).includes('#[fg=cyan]Context ███░░░░░░░ 34% (172k/512k)#[default]'));
+  });
+
+  void it('shows honest -- percentage when positive tokens exist without an effective window across all 5 surfaces', () => {
+    const tokensOnlyState = {
+      ...createPreviewSessionState(),
+      context: { usedTokens: 172_000, effectiveWindow: null, usedPercentage: null, compactionCount: 0 },
+    };
+    const fullEff = resolveEffectiveConfig(createDefaultHudConfig('full'), {
+      termWidth: 160,
+      detectedColorMode: 'none',
+    });
+    for (const [label, output] of renderFiveSurfaces(tokensOnlyState, fullEff)) {
+      assert.ok(output.includes('░░░░░░░░░░ -- (172k)'), `${label}: expected tokens-only empty bar in:\n${output}`);
+    }
+  });
+
+  void it('still omits Context across all 5 surfaces when disabled by the supplement preset', () => {
+    const emptyCtxState = {
+      ...createPreviewSessionState(),
+      context: { usedTokens: null, effectiveWindow: null, usedPercentage: null, compactionCount: 0 },
+    };
+    const suppEff = resolveEffectiveConfig(createDefaultHudConfig('supplement'), {
+      termWidth: 160,
+      detectedColorMode: 'none',
+    });
+    for (const [label, output] of renderFiveSurfaces(emptyCtxState, suppEff)) {
+      assert.equal(output.includes('Context'), false, `${label}: disabled context segment leaked:\n${output}`);
+    }
   });
 });

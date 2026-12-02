@@ -6,7 +6,7 @@
  */
 import { isSemverAtLeast, MIN_MCP_V2_SEMVER } from '../../domain/guards.ts';
 import type { ResolvedQuotaWindow } from '../../domain/quota.ts';
-import { formatCompactTokens, formatSessionElapsed, formatTpsText, formatTtftMs } from '../../domain/telemetry.ts';
+import { formatSessionElapsed, formatTpsText, formatTtftMs } from '../../domain/telemetry.ts';
 import type { ResolvedGitInfo, SnapshotViewModel } from '../../domain/view-model.ts';
 import { MAX_PLAIN_SUMMARY_INLINE_ITEMS } from '../lines/activity.ts';
 import {
@@ -18,7 +18,7 @@ import {
   SLOW_TPS_THRESHOLD,
   WARN_TTFT_MS,
 } from '../lines/identity.ts';
-import { describeQuotaWindow, formatContextPctText } from '../lines/usage.ts';
+import { describeContextDisplay, describeQuotaWindow } from '../lines/usage.ts';
 import { buildActivityRows, buildDetailLineChildren } from './mcp-uitree-activity.ts';
 import {
   createUiTextNode,
@@ -41,7 +41,6 @@ export {
   type UiTreeNode,
 } from './mcp-uitree-caps.ts';
 
-const CONTEXT_BAR_WIDTH = 10;
 const MAX_UITREE_STATUSLINE_ROWS = 4;
 
 function pctColorForUsed(pct: number): UiTreeColor {
@@ -205,26 +204,20 @@ function buildIdentityChildren(vm: SnapshotViewModel, useV2: boolean): UiTreeNod
   return nodes;
 }
 
-function buildContextNode(vm: SnapshotViewModel): UiTreeNode | null {
-  const { usedTokens, effectiveWindow, usedPercent } = vm.context;
-  if (usedPercent === null) return null;
-  const clamped = Math.max(0, Math.min(100, usedPercent));
-  let filled = Math.round((clamped / 100) * CONTEXT_BAR_WIDTH);
-  if (clamped > 0 && filled === 0) filled = 1;
-  const empty = Math.max(0, CONTEXT_BAR_WIDTH - filled);
-  const color = pctColorForUsed(clamped);
-  const pctText = formatContextPctText(clamped);
+function buildContextNode(vm: SnapshotViewModel): UiTreeNode {
+  const d = describeContextDisplay(vm.context);
+  const color = pctColorForUsed(d.clampedPercent);
 
   const children: UiTreeNode[] = [createUiTextNode('Context ', { color: 'status-metadata' })];
-  if (filled > 0) children.push(createUiTextNode('█'.repeat(filled), { color }));
-  if (empty > 0) children.push(createUiTextNode('░'.repeat(empty), { color: 'status-metadata' }));
-  children.push(createUiTextNode(` ${pctText}`, { color, weight: 'bold' }));
-  if (usedTokens !== null && effectiveWindow !== null) {
-    children.push(
-      createUiTextNode(` (${formatCompactTokens(usedTokens)}/${formatCompactTokens(effectiveWindow)})`, {
-        color: 'status-metadata',
-      }),
-    );
+  if (d.filledText.length > 0) children.push(createUiTextNode(d.filledText, { color }));
+  if (d.emptyText.length > 0) children.push(createUiTextNode(d.emptyText, { color: 'status-metadata' }));
+  children.push(
+    d.hasProgress
+      ? createUiTextNode(` ${d.pctText}`, { color, weight: 'bold' })
+      : createUiTextNode(` ${d.pctText}`, { color: 'status-metadata' }),
+  );
+  if (d.tokensText !== null) {
+    children.push(createUiTextNode(` ${d.tokensText}`, { color: 'status-metadata' }));
   }
   return { type: 'text', children };
 }
@@ -266,8 +259,7 @@ function buildUsageChildren(vm: SnapshotViewModel): UiTreeNode[] {
   const nodes: UiTreeNode[] = [];
 
   if (segs.has('context')) {
-    const ctxNode = buildContextNode(vm);
-    if (ctxNode !== null) nodes.push(ctxNode);
+    nodes.push(buildContextNode(vm));
   }
 
   if (segs.has('quota') && vm.quota !== null) {

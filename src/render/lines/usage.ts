@@ -1,7 +1,15 @@
 import { formatRemainingQuotaPct, type ResolvedQuotaWindow, URGENT_QUOTA_ETA_SEC } from '../../domain/quota.ts';
-import { formatCompactTokens, formatQuotaCountdown } from '../../domain/telemetry.ts';
+import { formatCompactTokens, formatQuotaCountdown, type ResolvedContextTelemetry } from '../../domain/telemetry.ts';
 import type { SnapshotViewModel } from '../../domain/view-model.ts';
-import { type AnsiPalette, remainingPctColor, renderProgressBar, truncateToWidth, usedPctColor } from '../ansi.ts';
+import {
+  type AnsiPalette,
+  computeProgressBarCells,
+  type ProgressBarCells,
+  remainingPctColor,
+  renderProgressBar,
+  truncateToWidth,
+  usedPctColor,
+} from '../ansi.ts';
 import { resolveLineBudget } from '../pack-line.ts';
 
 export interface QuotaWindowDisplay {
@@ -63,21 +71,61 @@ export function formatQuotaWindowPlain(win: ResolvedQuotaWindow, options: { read
   return `${d.label}: ${d.pctText}${leftPart} (${inner})`;
 }
 
-export function formatContextPctText(usedPercent: number): string {
+export interface ContextDisplay extends ProgressBarCells {
+  readonly hasProgress: boolean;
+  readonly barText: string;
+  readonly pctText: string;
+  readonly tokensText: string | null;
+}
+
+function formatContextPctText(usedPercent: number): string {
   return usedPercent > 0 && usedPercent < 1 ? `${usedPercent.toFixed(1)}%` : `${Math.round(usedPercent)}%`;
 }
 
-function formatContextSegment(vm: SnapshotViewModel, p: AnsiPalette): string | null {
-  const { usedTokens, effectiveWindow, usedPercent } = vm.context;
-  if (usedPercent === null) return null;
-  const pctText = formatContextPctText(usedPercent);
-  const color = usedPctColor(usedPercent, p);
-  const bar = vm.config.isNarrow ? '' : `${renderProgressBar(usedPercent, p, 10)} `;
+export function describeContextDisplay(context: ResolvedContextTelemetry): ContextDisplay {
+  const { usedTokens, effectiveWindow, usedPercent } = context;
+  const cells = computeProgressBarCells(usedPercent ?? 0);
+  const barText = `${cells.filledText}${cells.emptyText}`;
+
+  if (usedPercent !== null) {
+    const tokensText =
+      usedTokens !== null && effectiveWindow !== null
+        ? `(${formatCompactTokens(usedTokens)}/${formatCompactTokens(effectiveWindow)})`
+        : null;
+    return {
+      ...cells,
+      hasProgress: cells.clampedPercent > 0,
+      barText,
+      pctText: formatContextPctText(cells.clampedPercent),
+      tokensText,
+    };
+  }
+
+  const hasPositiveTokensWithoutWindow = usedTokens !== null && usedTokens > 0 && effectiveWindow === null;
   const tokensText =
-    usedTokens !== null && effectiveWindow !== null
-      ? ` ${p.gray}(${formatCompactTokens(usedTokens)}/${formatCompactTokens(effectiveWindow)})${p.reset}`
-      : '';
-  return `${p.gray}Context${p.reset} ${bar}${p.bold}${color}${pctText}${p.reset}${tokensText}`;
+    effectiveWindow !== null
+      ? `(${formatCompactTokens(usedTokens ?? 0)}/${formatCompactTokens(effectiveWindow)})`
+      : hasPositiveTokensWithoutWindow
+        ? `(${formatCompactTokens(usedTokens)})`
+        : null;
+
+  return {
+    ...cells,
+    hasProgress: false,
+    barText,
+    pctText: hasPositiveTokensWithoutWindow ? '--' : '0%',
+    tokensText,
+  };
+}
+
+function formatContextSegment(vm: SnapshotViewModel, p: AnsiPalette): string {
+  const d = describeContextDisplay(vm.context);
+  const bar = vm.config.isNarrow ? '' : `${renderProgressBar(d, p)} `;
+  const pctStyled = d.hasProgress
+    ? `${p.bold}${usedPctColor(d.clampedPercent, p)}${d.pctText}${p.reset}`
+    : `${p.gray}${d.pctText}${p.reset}`;
+  const tokensText = d.tokensText !== null ? ` ${p.gray}${d.tokensText}${p.reset}` : '';
+  return `${p.gray}Context${p.reset} ${bar}${pctStyled}${tokensText}`;
 }
 
 function formatQuotaWindowAnsi(win: ResolvedQuotaWindow, compact: boolean, p: AnsiPalette): string {
@@ -107,8 +155,7 @@ export function renderUsageLines(vm: SnapshotViewModel, palette: AnsiPalette): s
   const segs = vm.enabledSegments;
   const parts: string[] = [];
   if (segs.has('context')) {
-    const c = formatContextSegment(vm, palette);
-    if (c !== null) parts.push(c);
+    parts.push(formatContextSegment(vm, palette));
   }
   if (segs.has('quota')) {
     const q = formatQuotaSegment(vm, palette);

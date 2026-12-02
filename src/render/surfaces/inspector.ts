@@ -1,9 +1,9 @@
-import { formatCompactTokens, formatDurationMs, formatSessionElapsed } from '../../domain/telemetry.ts';
+import { formatDurationMs, formatSessionElapsed } from '../../domain/telemetry.ts';
 import type { SnapshotViewModel } from '../../domain/view-model.ts';
 import { getAnsiPalette, renderProgressBar, truncateToWidth } from '../ansi.ts';
 import { formatInvokedTotal } from '../lines/activity.ts';
 import { formatLocationPlain, formatModelPlain, formatPerfPlainParts } from '../lines/identity.ts';
-import { formatContextPctText, formatQuotaWindowPlain } from '../lines/usage.ts';
+import { describeContextDisplay, formatQuotaWindowPlain } from '../lines/usage.ts';
 
 export type InspectorTab = 'overview' | 'tools' | 'skills' | 'mcps' | 'agents';
 export const INSPECTOR_TABS: readonly InspectorTab[] = ['overview', 'tools', 'skills', 'mcps', 'agents'];
@@ -138,15 +138,12 @@ export function renderInspectorFrame(vm: SnapshotViewModel, options: InspectorRe
     out.push(truncateToWidth(`${p.yellow}Alerts:${p.reset} ${badgeStr}`, width - 1));
   }
 
-  if (hasUsage && segs.has('context') && vm.context.usedPercent !== null) {
-    const bar = renderProgressBar(vm.context.usedPercent, p, 10);
-    const pctText = formatContextPctText(vm.context.usedPercent);
-    const tok =
-      vm.context.usedTokens !== null && vm.context.effectiveWindow !== null
-        ? ` (${formatCompactTokens(vm.context.usedTokens)}/${formatCompactTokens(vm.context.effectiveWindow)})`
-        : '';
+  if (hasUsage && segs.has('context')) {
+    const d = describeContextDisplay(vm.context);
+    const bar = renderProgressBar(d, p);
+    const tok = d.tokensText !== null ? ` ${d.tokensText}` : '';
     const cmp = vm.context.compactionCount > 0 ? ` · compactions:${vm.context.compactionCount}` : '';
-    out.push(truncateToWidth(`${p.cyan}Context:${p.reset} ${bar} ${pctText}${tok}${cmp}`, width - 1));
+    out.push(truncateToWidth(`${p.cyan}Context:${p.reset} ${bar} ${d.pctText}${tok}${cmp}`, width - 1));
   }
 
   if (hasUsage && segs.has('quota') && vm.quota !== null && vm.quota.windows.length > 0) {

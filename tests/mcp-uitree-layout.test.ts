@@ -257,4 +257,70 @@ void describe('MCP UiTree multi-line layout, attention priority, and cap boundar
     assert.ok(agentsSummary.includes('tool_12'));
     assert.ok(agentsSummary.includes('(+2)'));
   });
+
+  void it('keeps row 2 Context visible as an empty bar before usage arrives so rows never jump on v1 and v2', () => {
+    const base = createPreviewSessionState();
+    const idleBase = {
+      ...base,
+      rateLimits: null,
+      cost: null,
+      tools: [],
+      skills: [],
+      mcps: [],
+      agents: [],
+      loadedMcpServers: [],
+    };
+    const eff = resolveEffectiveConfig(createDefaultHudConfig('full'));
+
+    for (const [ver, allowV2] of [
+      ['0.172.0', false],
+      ['0.174.0', true],
+    ] as const) {
+      const emptyTree = renderMcpUiTree(
+        buildSnapshotViewModel(
+          {
+            ...idleBase,
+            cliVersion: ver,
+            context: { usedTokens: null, effectiveWindow: null, usedPercentage: null, compactionCount: 0 },
+          },
+          eff,
+          PREVIEW_FIXTURE_NOW_MS,
+        ),
+      );
+      assertValidCodexUiTreeJson(JSON.stringify(emptyTree), { allowV2 });
+      const emptyLines = renderCodexUiTreeText(emptyTree).split('\n');
+      assert.equal(emptyLines.length, 2, `${ver}: empty Context should keep 2 rows:\n${emptyLines.join('\n')}`);
+      assert.equal(emptyLines[1], 'Context ░░░░░░░░░░ 0%');
+
+      const windowTree = renderMcpUiTree(
+        buildSnapshotViewModel(
+          {
+            ...idleBase,
+            cliVersion: ver,
+            context: { usedTokens: null, effectiveWindow: 512_000, usedPercentage: null, compactionCount: 0 },
+          },
+          eff,
+          PREVIEW_FIXTURE_NOW_MS,
+        ),
+      );
+      assertValidCodexUiTreeJson(JSON.stringify(windowTree), { allowV2 });
+      assert.equal(renderCodexUiTreeText(windowTree).split('\n')[1], 'Context ░░░░░░░░░░ 0% (0/512k)');
+
+      const activeTree = renderMcpUiTree(
+        buildSnapshotViewModel(
+          {
+            ...idleBase,
+            cliVersion: ver,
+            context: { usedTokens: 172_000, effectiveWindow: 512_000, usedPercentage: null, compactionCount: 0 },
+          },
+          eff,
+          PREVIEW_FIXTURE_NOW_MS,
+        ),
+      );
+      assertValidCodexUiTreeJson(JSON.stringify(activeTree), { allowV2 });
+      const activeLines = renderCodexUiTreeText(activeTree).split('\n');
+      assert.equal(activeLines.length, 2, `${ver}: active Context should stay on 2 rows:\n${activeLines.join('\n')}`);
+      assert.equal(activeLines[1], 'Context ███░░░░░░░ 34% (172k/512k)');
+    }
+  });
 });

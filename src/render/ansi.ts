@@ -147,11 +147,27 @@ export function remainingPctColor(pct: number, palette: AnsiPalette): string {
   return palette.green;
 }
 
-export function renderProgressBar(pct: number, palette: AnsiPalette, width: number = BAR_WIDTH): string {
-  const clamped = Math.max(0, Math.min(100, pct));
-  let filled = Math.round((clamped / 100) * width);
-  if (clamped > 0 && filled === 0) filled = 1;
-  const empty = Math.max(0, width - filled);
-  const color = usedPctColor(clamped, palette);
-  return `${color}${'█'.repeat(filled)}${palette.gray}${'░'.repeat(empty)}${palette.reset}`;
+export interface ProgressBarCells {
+  readonly clampedPercent: number;
+  readonly filledText: string;
+  readonly emptyText: string;
+}
+
+export function computeProgressBarCells(pct: number): ProgressBarCells {
+  const clampedPercent = Math.max(0, Math.min(100, pct));
+  let filledCells = Math.round((clampedPercent / 100) * BAR_WIDTH);
+  if (clampedPercent > 0 && filledCells === 0) filledCells = 1;
+  const emptyCells = Math.max(0, BAR_WIDTH - filledCells);
+  return {
+    clampedPercent,
+    filledText: '█'.repeat(filledCells),
+    emptyText: '░'.repeat(emptyCells),
+  };
+}
+
+export function renderProgressBar(cells: ProgressBarCells, palette: AnsiPalette): string {
+  const color = usedPctColor(cells.clampedPercent, palette);
+  const filledPart = cells.filledText.length > 0 ? `${color}${cells.filledText}` : '';
+  const emptyPart = cells.emptyText.length > 0 ? `${palette.gray}${cells.emptyText}` : '';
+  return filledPart.length > 0 || emptyPart.length > 0 ? `${filledPart}${emptyPart}${palette.reset}` : '';
 }
