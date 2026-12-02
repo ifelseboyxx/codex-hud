@@ -21,8 +21,11 @@ export interface OpenToolCall {
   readonly startedAtMs: number;
 }
 
+export const ROLLOUT_PARSER_REV: number = 2;
+
 export interface RolloutAccumulator {
   v: 1;
+  parserRev: number;
   offset: number;
   prefixHash: string;
   threadId: string | null;
@@ -62,6 +65,7 @@ export interface RolloutAccumulator {
 export function createEmptyRolloutAccumulator(): RolloutAccumulator {
   return {
     v: 1,
+    parserRev: ROLLOUT_PARSER_REV,
     offset: 0,
     prefixHash: '',
     threadId: null,
@@ -87,11 +91,11 @@ export function createEmptyRolloutAccumulator(): RolloutAccumulator {
     decodeTokensPerSec: null,
     decodeSampleTokens: null,
     decodeSampleMs: null,
-    openCalls: {},
+    openCalls: Object.create(null) as Record<string, OpenToolCall>,
     completedTools: [],
     completedMcps: [],
-    skills: {},
-    agents: {},
+    skills: Object.create(null) as Record<string, RawSkillEvent>,
+    agents: Object.create(null) as Record<string, RawAgentEvent>,
     loadedMcpServers: [],
     loadedSkills: [],
     sessionStartedAtMs: null,
@@ -142,10 +146,12 @@ export function parseDurationFieldMs(
 
 export function normalizeRolloutStatus(raw: unknown): ActivityItemStatus {
   if (typeof raw !== 'string') return 'completed';
-  const low = raw.toLowerCase();
+  const low = raw.trim().toLowerCase();
   if (low === 'inprogress' || low === 'running' || low === 'pendinginit') return 'running';
   if (low === 'failed' || low === 'errored' || low === 'error') return 'failed';
-  if (low === 'interrupted' || low === 'cancelled' || low === 'aborted') return 'interrupted';
+  if (low === 'interrupted' || low === 'cancelled' || low === 'canceled' || low === 'aborted' || low === 'declined') {
+    return 'interrupted';
+  }
   return 'completed';
 }
 

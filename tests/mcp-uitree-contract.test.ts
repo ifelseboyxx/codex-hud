@@ -139,9 +139,16 @@ void describe('host-contract: Codex CLI 0.172+ UiTree wire compliance', () => {
     );
   });
 
-  void it('keeps high-load 12-tool full-badge UiTree well within 256 nodes without truncating trailing Agents', () => {
+  void it('keeps high-load 12-item full-badge UiTree well within 256 nodes across full and agents presets', () => {
     const base = createPreviewSessionState();
     const nowSec = Math.floor(PREVIEW_FIXTURE_NOW_MS / 1000);
+    const stressSkills = Array.from({ length: 12 }, (_, idx) => ({
+      name: `skill_${String(idx + 1).padStart(2, '0')}`,
+      source: 'explicit' as const,
+      invokedCount: 1,
+      lastUsedAtMs: PREVIEW_FIXTURE_NOW_MS - idx * 1000,
+    }));
+    const stressMcps = Array.from({ length: 12 }, (_, idx) => `mcp_${String(idx + 1).padStart(2, '0')}`);
     const stressTools = Array.from({ length: 12 }, (_, idx) => ({
       id: `tool-${idx}`,
       name: `tool_${String(idx + 1).padStart(2, '0')}`,
@@ -211,23 +218,37 @@ void describe('host-contract: Codex CLI 0.172+ UiTree wire compliance', () => {
         behind: 2,
       },
       tools: stressTools,
+      skills: stressSkills,
+      mcps: [],
+      loadedMcpServers: stressMcps,
     };
 
-    const eff = resolveEffectiveConfig({ ...createDefaultHudConfig('full'), maxItemsPerLine: 12 });
+    const fullEff = resolveEffectiveConfig({ ...createDefaultHudConfig('full'), maxItemsPerLine: 12 });
+    const agentsEff = resolveEffectiveConfig({ ...createDefaultHudConfig('agents'), maxItemsPerLine: 12 });
     for (const [ver, allowV2] of [
       ['0.172.0', false],
       ['0.174.0', true],
     ] as const) {
-      const tree = renderMcpUiTree(
-        buildSnapshotViewModel({ ...stressState, cliVersion: ver }, eff, PREVIEW_FIXTURE_NOW_MS),
+      const fullTree = renderMcpUiTree(
+        buildSnapshotViewModel({ ...stressState, cliVersion: ver }, fullEff, PREVIEW_FIXTURE_NOW_MS),
       );
-      const rawJson = JSON.stringify(tree);
-      assertValidCodexUiTreeJson(rawJson, { allowV2 });
-      const stats = measureUiTree(tree);
-      assert.ok(stats.nodes <= UITREE_MAX_NODES, `${ver} exceeded node cap: ${stats.nodes}`);
-      assert.ok(rawJson.includes('tool_12'), `${ver} clipped 12th tool`);
-      assert.ok(rawJson.includes('(!1)'), `${ver} dropped mixed failure count on tool_01/tool_02`);
-      assert.ok(rawJson.includes('Agents ('), `${ver} clipped trailing Agents category at ${stats.nodes} nodes`);
+      const fullJson = JSON.stringify(fullTree);
+      assertValidCodexUiTreeJson(fullJson, { allowV2 });
+      const fullStats = measureUiTree(fullTree);
+      assert.ok(fullStats.nodes <= UITREE_MAX_NODES, `${ver} full exceeded node cap: ${fullStats.nodes}`);
+      assert.ok(fullJson.includes('skill_12'), `${ver} clipped 12th skill`);
+      assert.ok(fullJson.includes('mcp_12'), `${ver} clipped 12th MCP`);
+      assert.ok(fullJson.includes('Agents ('), `${ver} clipped trailing Agents at ${fullStats.nodes} nodes`);
+
+      const agentsTree = renderMcpUiTree(
+        buildSnapshotViewModel({ ...stressState, cliVersion: ver }, agentsEff, PREVIEW_FIXTURE_NOW_MS),
+      );
+      const agentsJson = JSON.stringify(agentsTree);
+      assertValidCodexUiTreeJson(agentsJson, { allowV2 });
+      const agentsStats = measureUiTree(agentsTree);
+      assert.ok(agentsStats.nodes <= UITREE_MAX_NODES, `${ver} agents exceeded node cap: ${agentsStats.nodes}`);
+      assert.ok(agentsJson.includes('tool_12'), `${ver} clipped 12th tool in agents preset`);
+      assert.ok(agentsJson.includes('(!1)'), `${ver} dropped mixed failure count on tool_01/tool_02`);
     }
   });
 
@@ -299,7 +320,7 @@ void describe('host-contract: Codex CLI 0.172+ UiTree wire compliance', () => {
       ],
       loadedSkills: ['ask-matt', ...Array.from({ length: 38 }, (_, i) => `skill-${i}`)],
       mcps: [],
-      loadedMcpServers: Array.from({ length: 5 }, (_, i) => `mcp-${i}`),
+      loadedMcpServers: ['codex_apps', 'codex_hud', 'codex_tui', 'node_repl', 'cua_repl', 'chrome_devtools', 'figma'],
       agents: [],
     };
     const eff = resolveEffectiveConfig(createDefaultHudConfig('full'));
@@ -319,12 +340,15 @@ void describe('host-contract: Codex CLI 0.172+ UiTree wire compliance', () => {
         'Context █░░░░░░░░░ 9% (42k/475k)',
         '5h: 99% left (3h12m) | 7d: 3% left (3d6h · ~0% 2h47m)',
         'cost $0.42',
-        '✗ exec ×9 (!2) | ✓ web.search ×1',
-        '✓ Skills (1): ask-matt',
+        '✓ Skills (1): ask-matt │ ✓ MCPs (2): chrome_devtools, figma',
       ]) {
         assert.ok(rendered.includes(expected), `${ver}: expected '${expected}' in Codex-rendered text:\n${rendered}`);
       }
-      assert.equal(rendered.includes('MCPs'), false, `${ver}: idle mounted MCPs should stay hidden:\n${rendered}`);
+      assert.equal(rendered.split('\n').length, 3, `${ver}: expected compact 3-row footer:\n${rendered}`);
+      assert.equal(rendered.includes('exec'), false, `${ver}: built-in tools should not clutter default row 3`);
+      assert.equal(rendered.includes('web.search'), false, `${ver}: built-in tools should not clutter default row 3`);
+      assert.equal(rendered.includes('codex_apps'), false, `${ver}: built-in Codex MCP should stay hidden`);
+      assert.equal(rendered.includes('codex_hud'), false, `${ver}: self HUD MCP should stay hidden`);
       assert.equal(rendered.includes('1/39'), false, `${ver}: total loaded skill denominator should stay hidden`);
     }
   });

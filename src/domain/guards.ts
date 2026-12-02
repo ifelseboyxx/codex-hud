@@ -9,6 +9,10 @@ const NODE_CURRENT_MIN_MAJOR = 24;
 
 const UNSAFE_OBJECT_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
 
+export function isSafeObjectKey(key: string): boolean {
+  return key.length > 0 && !UNSAFE_OBJECT_KEYS.has(key);
+}
+
 export function isSupportedNodeVersion(version: string): boolean {
   const [rawMajor = 0, rawMinor = 0] = String(version)
     .split('.')

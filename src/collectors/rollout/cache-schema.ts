@@ -1,4 +1,4 @@
-import { isFiniteNum, isPlainObject, nonEmptyStr } from '../../domain/guards.ts';
+import { isFiniteNum, isPlainObject, isSafeObjectKey, nonEmptyStr } from '../../domain/guards.ts';
 import type {
   ActivityItemStatus,
   AgentRunState,
@@ -11,7 +11,7 @@ import type {
   RawTokenTotals,
   RawToolEvent,
 } from '../../domain/session-state.ts';
-import type { OpenToolCall, RolloutAccumulator } from './types.ts';
+import { ROLLOUT_PARSER_REV, type OpenToolCall, type RolloutAccumulator } from './types.ts';
 
 const VALID_RUN_STATES: ReadonlySet<string> = new Set(['starting', 'ready', 'working', 'waiting', 'thinking', 'idle']);
 const VALID_ACTIVITY_STATUSES: ReadonlySet<string> = new Set(['running', 'completed', 'failed', 'interrupted']);
@@ -115,8 +115,9 @@ function parseCachedCollections(
   ) {
     return null;
   }
-  const openCalls: Record<string, OpenToolCall> = {};
+  const openCalls: Record<string, OpenToolCall> = Object.create(null) as Record<string, OpenToolCall>;
   for (const [k, v] of Object.entries(raw.openCalls)) {
+    if (!isSafeObjectKey(k)) continue;
     if (
       !isPlainObject(v) ||
       typeof v.id !== 'string' ||
@@ -184,8 +185,9 @@ function parseCachedCollections(
       durationMs,
     });
   }
-  const skills: Record<string, RawSkillEvent> = {};
+  const skills: Record<string, RawSkillEvent> = Object.create(null) as Record<string, RawSkillEvent>;
   for (const [k, v] of Object.entries(raw.skills)) {
+    if (!isSafeObjectKey(k)) continue;
     if (
       !isPlainObject(v) ||
       typeof v.name !== 'string' ||
@@ -198,8 +200,9 @@ function parseCachedCollections(
     if (lastUsedAtMs === undefined) return null;
     skills[k] = { name: v.name, source: v.source, invokedCount: v.invokedCount, lastUsedAtMs };
   }
-  const agents: Record<string, RawAgentEvent> = {};
+  const agents: Record<string, RawAgentEvent> = Object.create(null) as Record<string, RawAgentEvent>;
   for (const [k, v] of Object.entries(raw.agents)) {
+    if (!isSafeObjectKey(k)) continue;
     if (
       !isPlainObject(v) ||
       typeof v.threadId !== 'string' ||
@@ -243,6 +246,7 @@ export function parseCachedRolloutAccumulator(raw: unknown): RolloutAccumulator 
   if (
     !isPlainObject(raw) ||
     raw.v !== 1 ||
+    raw.parserRev !== ROLLOUT_PARSER_REV ||
     !Number.isSafeInteger(raw.offset) ||
     (raw.offset as number) < 0 ||
     nonEmptyStr(raw.prefixHash) === undefined ||
@@ -308,6 +312,7 @@ export function parseCachedRolloutAccumulator(raw: unknown): RolloutAccumulator 
 
   return {
     v: 1,
+    parserRev: ROLLOUT_PARSER_REV,
     offset: raw.offset as number,
     prefixHash: raw.prefixHash as string,
     threadId,

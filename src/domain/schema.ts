@@ -26,7 +26,7 @@ export const LINE_MODULES: readonly LineModuleSpec[] = [
   {
     id: 'activity',
     label: 'Activity',
-    description: 'Compact summary of tools, skills, MCP servers, and subagents',
+    description: 'Compact summary of invoked skills, external MCP servers, and subagents',
     requiredCollectors: ['rollout', 'hooks'],
   },
   {
@@ -115,7 +115,7 @@ export const PRESETS: readonly PresetSpec[] = [
   {
     id: 'compact',
     label: 'Compact',
-    description: 'Compact summary rows with identity, usage, telemetry, and activity',
+    description: 'Compact 3-row HUD with identity, usage, and invoked skills, external MCPs, and subagents',
     lines: ['identity', 'usage', 'activity'],
     segments: ['model', 'git', 'duration', 'perf', 'badges', 'context', 'quota', 'cost'],
     maxItemsPerLine: 3,

@@ -435,4 +435,61 @@ void describe('domain core algorithms', () => {
       ],
     );
   });
+
+  void it('filters Codex built-in pseudo-MCP servers while retaining external mounted and invoked MCPs', () => {
+    const activity = aggregateSessionActivity({
+      tools: [],
+      skills: [],
+      mcps: [
+        {
+          id: 'm1',
+          server: 'cua_repl',
+          tool: 'js',
+          status: 'completed',
+          startedAtMs: 1,
+          completedAtMs: 2,
+          durationMs: 1,
+        },
+        {
+          id: 'm2',
+          server: 'codex-hud',
+          tool: 'status',
+          status: 'completed',
+          startedAtMs: 3,
+          completedAtMs: 4,
+          durationMs: 1,
+        },
+        {
+          id: 'm3',
+          server: 'figma',
+          tool: 'get_design',
+          status: 'completed',
+          startedAtMs: 5,
+          completedAtMs: 6,
+          durationMs: 1,
+        },
+      ],
+      agents: [],
+      loadedMcpServers: [
+        'codex_apps',
+        'codex_tui',
+        'codex_hud',
+        'codex-hud',
+        'node_repl',
+        'cua_repl',
+        'figma',
+        'showdoc',
+      ],
+      loadedSkills: [],
+    });
+    assert.equal(activity.summary.mcpsMounted, 2);
+    assert.equal(activity.summary.mcpsInvoked, 1);
+    assert.deepEqual(
+      activity.mcps.map((m) => [m.server, m.status, m.callCount]),
+      [
+        ['figma', 'completed', 1],
+        ['showdoc', 'mounted', 0],
+      ],
+    );
+  });
 });

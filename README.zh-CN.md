@@ -5,7 +5,7 @@
 # codex-hud
 
 **面向 OpenAI Codex CLI 的零凭据实时终端 HUD 与官方原生 MCP Statusline Provider。**<br>
-实时展示模型胶囊、目录与 Git 状态、会话耗时（`◷`）、解码 `token/s` / TTFT / Cache%、10 格上下文进度条、5h/7d 配额倒计时与耗尽预测（`~0% ETA`）及已调用 Tools / Skills / MCPs——零网络，零运行时依赖。
+实时展示模型胶囊、目录与 Git 状态、会话耗时（`◷`）、解码 `token/s` / TTFT / Cache%、10 格上下文进度条、5h/7d 配额倒计时与耗尽预测（`~0% ETA`）及已激活 Skills / 外部 MCP / 子代理——零网络，零运行时依赖。
 
 [![CI](https://github.com/ifelseboyxx/codex-hud/actions/workflows/ci.yml/badge.svg)](https://github.com/ifelseboyxx/codex-hud/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -35,13 +35,12 @@ Codex CLI 内置的 `[tui] status_line` 虽已支持自动折行，但缺少工�
 
 ## 显示效果
 
-在 Codex CLI 原生底栏（`S1`，`full` 预设；`0.171–0.173` 与 `>= 0.174.0` 均为动态 2–4 行清晰分层）中，身份与性能指标居前，随后是 10 格上下文进度条、5h/7d 配额倒计时与耗尽预测、工具执行频次（按运行中 → 失败 → 高频排序）及本次会话**实际活跃/调用过**的 Agents、MCPs 与 Skills（0 调用空闲项自动隐藏，空会话收敛为 2 行）：
+在 Codex CLI 原生底栏（`S1`，`full` 预设；`0.171–0.173` 与 `>= 0.174.0` 均为紧凑 2–3 个语义行，常规 3 行高度窗口下不再将 Skills/MCP 挤出第 4 行截断，极矮/极窄终端仍遵循宿主窗口约束）中，身份与性能指标居前，随后是 10 格上下文进度条与 5h/7d 配额倒计时/耗尽预测，第 3 行直接聚焦本会话实际激活的 Skills、已挂载/活跃的外部 MCP（自动过滤 Codex 内置伪 MCP）以及子代理（空会话收敛为 2 行）：
 
 ```text
 [gpt-5.3-codex ◕ high · Fast] │ codex-hud git:(main +!?$ ↑1) │ ◷ 15m │ 52.4 token/s · TTFT 2.5s · Cache 98% │ [cmp:1]
 Context ███░░░░░░░ 34% (162k/475k) │ 5h: 76% left (3h15m) | 7d: 42% left (4d7h · ~0% 1d23h) │ cost $0.42
-◐ exec ×2 | ✓ apply_patch ×1
-◐ Agents (1/2): ◐ security_audit, ✓ test_runner │ ◐ MCPs (2): ◐ context7, github │ ✓ Skills (2): codebase-design ×2, tdd
+◐ MCPs (3): ◐ context7, github, sqlite │ ◐ Agents (1/2): ◐ security_audit, ✓ test_runner │ ✓ Skills (2): codebase-design ×2, tdd
 ```
 
 在外置 ANSI 伴随模式（`codex-hud bar --preset full`）下，下方同步展开逐项明细：
@@ -49,7 +48,7 @@ Context ███░░░░░░░ 34% (162k/475k) │ 5h: 76% left (3h15m) 
 ```text
 [gpt-5.3-codex ◕ high · Fast] │ codex-hud git:(main +!?$ ↑1) │ ◷ 15m │ 52.4 token/s · TTFT 2.5s · Cache 98% │ [cmp:1]
 Context ███░░░░░░░ 34% (162k/475k) │ 5h: 76% left (3h15m) | 7d: 42% left (4d7h · ~0% 1d23h) │ cost $0.42
-Tools ◐1/3 │ ◐ Agents (1/2) │ ◐ MCPs (2) │ ✓ Skills (2)
+◐ MCPs (3) │ ◐ Agents (1/2) │ ✓ Skills (2)
 ◐ exec(pnpm verify) | ✓ apply_patch(src/domain/quota.ts) 300ms | ✓ exec(src/render/ansi.ts) 800ms
 Skills (4): $codebase-design ×2, $tdd, codex-hud, security-and-hardening
 MCPs (3): ◐ context7:query-docs | ✓ github:get_pr | ○ sqlite
@@ -58,7 +57,7 @@ Agents: ◐ security_audit:reviewer (gpt-5.3-codex) | ✓ test_runner:verifier (
 
 - **身份与遥测（`identity`）** — 带推理档位图标（`◔ low` / `◑ medium` / `◕ high` / `● xhigh` / `✦ max`）与 `Fast` 标识的模型胶囊、工作区目录名与无锁 Git 紧凑状态（`codex-hud git:(main +!?$ ↑1)`，含 `=+!->?$` 脏/stash 标与 `↑↓`）、会话已持续耗时（`◷ 15m` / `◷ 10h 35m`）、模型解码速度（`52.4 token/s`）、上轮首字延迟（`TTFT 2.5s`）、单轮缓存命中率（`Cache 98%` 及骤降 `!` 告警）与状态徽章（`[! Approval]`、`[cmp:N]`、`[! Cache -Npp]`）
 - **用量（`usage`）** — 随占用变色的 10 格上下文进度条（`Context ███░░░░░░░ 34% (162k/475k)`）、5h/7d 剩余配额倒计时与超速耗尽预测（`5h: 76% left (3h15m) | 7d: 42% left (4d7h · ~0% 1d23h)`，已过期显示 `(reset)`，满额 `100%` 自动省略括号）及宿主上报的会话费用（支持离线美元/人民币换算）
-- **活动摘要（`activity`）** — 统一左置状态图标（`◐` 运行中 / `✓` 完成 / `✗` 失败）并按实时关注权重排序：工具按运行中 → 失败 → 频次展示（`◐ exec ×2 | ✓ apply_patch ×1`），扩展行仅展示本次活跃的 `◐ Agents (1/2)`、`◐ MCPs (2)` 与 `✓ Skills (2)` 并受 `maxItemsPerLine` 控制（0 调用项隐藏，全量已加载清单保留在 `watch` / `-p` / Markdown）
+- **活动摘要（`activity`）** — 合并在第 3 行展示本会话实际激活的 Skills（含显式 `$skill` 与成功执行的 `rtk read`/shell 读 `SKILL.md`）、已成功挂载及调用中的外部 MCP（过滤 `codex_apps`/`codex_tui`/`codex_hud`/`node_repl`/`cua_repl` 内置命名空间）与子代理，统一左置状态图标（`◐` 运行中 / `✗` 失败 / `✓` 已加载/完成）并按实时关注权重排序（`运行+失败 -> 运行中 -> 失败 -> Skills -> MCPs -> Agents`），受 `maxItemsPerLine` 控制；底层内置工具明细保留在伴随 `tools` 行、关闭 `activity` 的独立预设（如 `agents`）以及 `watch` / `-p` / Markdown 中查看
 - **明细行（`tools`、`skills`、`mcps`、`agents`）** — 伴随 ANSI 模式下按宽度紧凑排布具体工具目标、显式（`$`）/隐式（`~`）/已加载 Skills、已挂载（`○`）与已调用（`◐`/`✓`/`✗`）MCP 以及子代理状态，溢出自动折叠为可点击 OSC 8 `+N more`
 
 ### 展示预设
@@ -66,7 +65,7 @@ Agents: ◐ security_audit:reviewer (gpt-5.3-codex) | ✓ test_runner:verifier (
 | 预设 | 默认场景 | 包含行模块（`lines`） | 行内片段（`segments`） | 特点 |
 | :--- | :--- | :--- | :--- | :--- |
 | `full` *(默认)* | 原生 MCP / 宽屏 | `identity`、`usage`、`activity`、`tools`、`skills`、`mcps`、`agents` | 全部开启 | 完整遥测与活动展示 |
-| `compact` | 中等宽度终端 | `identity`、`usage`、`activity` | 全部开启 | 紧凑摘要行，行内直接展开已调用工具/Skill/MCP 名称 |
+| `compact` | 中等宽度终端 | `identity`、`usage`、`activity` | 全部开启 | 紧凑 3 行摘要，第 3 行直出已激活 Skill / 外部 MCP / 子代理名称 |
 | `agents` | 多智能体协作 | `identity`、`usage`、`agents`、`tools`、`mcps` | `model`、`git`、`duration`、`perf`、`badges`、`context`、`quota` | 突出子代理、工具与 MCP 调用 |
 | `minimal` | 窄屏终端 | `identity`、`usage` | `model`、`duration`、`badges`、`context`、`quota` | 仅模型、耗时、上下文、配额与告警徽章 |
 | `zen` | 极简专注 | `usage` | `context`、`quota` | 仅上下文与配额（自动跳过 Git 与 Hooks 采集器） |

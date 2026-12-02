@@ -392,7 +392,7 @@ void describe('PARITY-01 & T-09: MCP statusline protocol, <20ms hot read, <200ms
               durationMs: 100,
             },
           ],
-          loadedMcpServers: ['agy-fast', 'idle-mounted-mcp'],
+          loadedMcpServers: ['codex_apps', 'codex_hud', 'agy-fast', 'mounted-external-mcp'],
         };
       },
     });
@@ -423,12 +423,16 @@ void describe('PARITY-01 & T-09: MCP statusline protocol, <20ms hot read, <200ms
 
       assert.ok(callText.includes('gpt-5.3-codex'), `missing model in tools/call:\n${callText}`);
       assert.ok(callText.includes('✓ Skills (13): '), `missing ✓ Skills (13): in tools/call:\n${callText}`);
-      assert.ok(callText.includes('✓ MCPs (1): agy-fast'), `missing ✓ MCPs (1): agy-fast in tools/call:\n${callText}`);
+      assert.ok(
+        callText.includes('✓ MCPs (2): agy-fast, mounted-external-mcp'),
+        `missing ✓ MCPs (2): agy-fast, mounted-external-mcp in tools/call:\n${callText}`,
+      );
       assert.ok(callText.includes(longSkills[11]!.name), `12th long skill was clipped in tools/call:\n${callText}`);
       assert.ok(callText.includes(', (+1)'), `missing (+1) overflow marker in tools/call:\n${callText}`);
       assert.equal(callText.includes('…'), false, `unexpected width ellipsis clipping in tools/call:\n${callText}`);
       assert.equal(callText.includes('idle-unused-skill'), false, `leaked idle skill in tools/call:\n${callText}`);
-      assert.equal(callText.includes('idle-mounted-mcp'), false, `leaked idle MCP in tools/call:\n${callText}`);
+      assert.equal(callText.includes('codex_apps'), false, `leaked built-in MCP in tools/call:\n${callText}`);
+      assert.equal(callText.includes('codex_hud'), false, `leaked self HUD MCP in tools/call:\n${callText}`);
       assert.ok(callText.length <= 4096, `tools/call summary exceeded concise bound: ${callText.length}`);
     } finally {
       server.close();

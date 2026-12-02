@@ -6,44 +6,10 @@
 import type { SnapshotViewModel } from '../../domain/view-model.ts';
 import {
   type ActivitySummaryCategory,
-  type ActivityToolBadge,
   buildActivitySummaryCategories,
-  shouldShowToolFailCount,
+  formatToolFrequencyLabels,
 } from '../lines/activity.ts';
 import { createUiTextNode, type UiTreeColor, type UiTreeNode } from './mcp-uitree-caps.ts';
-
-function buildToolBadgeNode(item: ActivityToolBadge): UiTreeNode {
-  const icon = item.status === 'running' ? '◐' : item.status === 'failed' ? '✗' : '✓';
-  const iconColor: UiTreeColor = item.status === 'running' ? 'yellow' : item.status === 'failed' ? 'red' : 'green';
-  const nameNode: UiTreeNode =
-    item.status === 'completed'
-      ? item.name
-      : createUiTextNode(item.name, { color: item.status === 'running' ? 'cyan' : 'red' });
-  const children: UiTreeNode[] = [
-    createUiTextNode(`${icon} `, { color: iconColor }),
-    nameNode,
-    createUiTextNode(` ×${item.count}`, { color: 'status-metadata' }),
-  ];
-  if (shouldShowToolFailCount(item)) {
-    children.push(createUiTextNode(` (!${item.failedCount})`, { color: 'red' }));
-  }
-  return { type: 'text', children };
-}
-
-function buildToolsCategoryNode(cat: ActivitySummaryCategory): UiTreeNode | null {
-  if (cat.toolBadges.length === 0) return null;
-  const children: UiTreeNode[] = [];
-  for (let i = 0; i < cat.toolBadges.length; i += 1) {
-    const badge = cat.toolBadges[i];
-    if (!badge) continue;
-    if (i > 0) children.push(createUiTextNode(' | ', { color: 'status-metadata' }));
-    children.push(buildToolBadgeNode(badge));
-  }
-  if (cat.overflowCount > 0) {
-    children.push(createUiTextNode(` | (+${cat.overflowCount})`, { color: 'status-metadata' }));
-  }
-  return { type: 'text', children };
-}
 
 function buildNamedCategoryNode(cat: ActivitySummaryCategory): UiTreeNode {
   const leadColor: UiTreeColor = cat.hasRunning
@@ -68,20 +34,8 @@ function buildNamedCategoryNode(cat: ActivitySummaryCategory): UiTreeNode {
 
 export function buildActivityRows(vm: SnapshotViewModel, maxInlineItems?: number): UiTreeNode[][] {
   const cats = buildActivitySummaryCategories(vm, { maxInlineItems });
-  const toolsRow: UiTreeNode[] = [];
-  const otherRow: UiTreeNode[] = [];
-  for (const cat of cats) {
-    if (cat.kind === 'tools') {
-      const node = buildToolsCategoryNode(cat);
-      if (node !== null) toolsRow.push(node);
-    } else {
-      otherRow.push(buildNamedCategoryNode(cat));
-    }
-  }
-  const rows: UiTreeNode[][] = [];
-  if (toolsRow.length > 0) rows.push(toolsRow);
-  if (otherRow.length > 0) rows.push(otherRow);
-  return rows;
+  const row = cats.map((cat) => buildNamedCategoryNode(cat));
+  return row.length > 0 ? [row] : [];
 }
 
 function formatDetailGroup(
@@ -103,18 +57,8 @@ export function buildDetailLineChildren(
 ): UiTreeNode[] {
   const cap = Math.max(1, maxInlineItems ?? vm.config.maxItemsPerLine);
   if (lineId === 'tools') {
-    const shown = vm.activity.toolFrequencies.slice(0, cap).map((t) => {
-      const badge: ActivityToolBadge = {
-        name: t.name,
-        count: t.totalCount,
-        failedCount: t.failedCount,
-        status: t.runningCount > 0 ? 'running' : t.failedCount > 0 ? 'failed' : 'completed',
-      };
-      const icon = badge.status === 'running' ? '◐ ' : badge.status === 'failed' ? '✗ ' : '✓ ';
-      const failPart = shouldShowToolFailCount(badge) ? ` (!${badge.failedCount})` : '';
-      return `${icon}${badge.name} ×${badge.count}${failPart}`;
-    });
-    return formatDetailGroup('Tools', shown, vm.activity.toolFrequencies.length, cap);
+    const { entries } = formatToolFrequencyLabels(vm, cap);
+    return formatDetailGroup('Tools', entries, vm.activity.toolFrequencies.length, cap);
   }
   if (lineId === 'skills') {
     const activeSkills = vm.activity.skills.filter((s) => s.invokedCount > 0);
@@ -122,14 +66,13 @@ export function buildDetailLineChildren(
     return formatDetailGroup('Skills', shown, activeSkills.length, cap);
   }
   if (lineId === 'mcps') {
-    const activeMcps = vm.activity.mcps.filter((m) => m.callCount > 0 || m.status === 'running');
-    const shown = activeMcps
-      .slice(0, cap)
-      .map(
-        (m) =>
-          `${m.status === 'running' ? '◐ ' : m.failCount > 0 ? '✗ ' : '✓ '}${m.server}${m.callCount > 1 ? ` ×${m.callCount}` : ''}`,
-      );
-    return formatDetailGroup('MCPs', shown, activeMcps.length, cap);
+    const shown = vm.activity.mcps.slice(0, cap).map((m) => {
+      const icon = m.status === 'running' ? '◐ ' : m.failCount > 0 ? '✗ ' : m.status === 'mounted' ? '○ ' : '✓ ';
+      const countPart = m.callCount > 1 ? ` ×${m.callCount}` : '';
+      const failPart = m.failCount > 0 ? ` (!${m.failCount})` : '';
+      return `${icon}${m.server}${countPart}${failPart}`;
+    });
+    return formatDetailGroup('MCPs', shown, vm.activity.mcps.length, cap);
   }
   const shown = vm.activity.agents
     .slice(0, cap)

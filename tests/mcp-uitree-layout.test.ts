@@ -103,7 +103,7 @@ void describe('MCP UiTree multi-line layout, attention priority, and cap boundar
       ],
       loadedSkills: ['code-review', ...Array.from({ length: 56 }, (_, i) => `loaded-skill-${i}`)],
       mcps: [],
-      loadedMcpServers: Array.from({ length: 9 }, (_, i) => `mcp-${i}`),
+      loadedMcpServers: ['codex_apps', 'codex_tui', 'codex_hud', 'node_repl', 'cua_repl', 'figma', 'showdoc'],
       agents: [
         {
           threadId: 'ag-1',
@@ -130,8 +130,7 @@ void describe('MCP UiTree multi-line layout, attention priority, and cap boundar
     const expectedLines = [
       '[GPT-6.2-Sol ● xhigh] │ enterprise-certification git:(lx/realname_master !? ↑7) │ ◷ 8m │ 55.6 token/s · Cache 99%',
       'Context ███░░░░░░░ 29% (139k/475k) │ 5h: 68% left (1h37m) | 7d: 84% left (5d14h)',
-      '✗ exec ×45 (!6)',
-      '◐ Agents (1/2): ◐ standards, ✓ spec │ ✓ Skills (1): code-review',
+      '◐ Agents (1/2): ◐ standards, ✓ spec │ ✓ Skills (1): code-review │ ✓ MCPs (2): figma, showdoc',
     ];
 
     for (const [ver, allowV2] of [
@@ -147,22 +146,36 @@ void describe('MCP UiTree multi-line layout, attention priority, and cap boundar
     }
   });
 
-  void it('collapses idle sessions with loaded skills and mounted MCPs cleanly to 2 rows on v1 and v2', () => {
+  void it('collapses idle sessions with built-in-only MCPs to 2 rows and shows mounted external MCPs on row 3', () => {
     const base = createPreviewSessionState();
     const idleState = {
       ...base,
-      tools: [],
+      tools: [makeTool('ex-1', 'exec', 'completed', 2_000)],
       skills: [],
       mcps: [],
       agents: [],
       loadedSkills: Array.from({ length: 57 }, (_, i) => `loaded-skill-${i}`),
-      loadedMcpServers: Array.from({ length: 9 }, (_, i) => `mcp-${i}`),
+      loadedMcpServers: ['codex_apps', 'codex_tui', 'codex_hud', 'node_repl', 'cua_repl'],
     };
     const eff = resolveEffectiveConfig(createDefaultHudConfig('full'));
     for (const [ver, allowV2] of [
       ['0.172.0', false],
       ['0.174.0', true],
     ] as const) {
+      // Positive control first: external mounted MCPs render on row 3.
+      const mountedTree = renderMcpUiTree(
+        buildSnapshotViewModel(
+          { ...idleState, cliVersion: ver, loadedMcpServers: ['codex_hud', 'codex-hud', 'figma', 'showdoc'] },
+          eff,
+          PREVIEW_FIXTURE_NOW_MS,
+        ),
+      );
+      assertValidCodexUiTreeJson(JSON.stringify(mountedTree), { allowV2 });
+      const mountedLines = renderCodexUiTreeText(mountedTree).split('\n');
+      assert.equal(mountedLines.length, 3, `${ver}: mounted external MCPs should render on row 3`);
+      assert.equal(mountedLines[2], '✓ MCPs (2): figma, showdoc');
+
+      // Built-in-only MCPs and idle loaded skills collapse cleanly to 2 rows.
       const tree = renderMcpUiTree(
         buildSnapshotViewModel({ ...idleState, cliVersion: ver }, eff, PREVIEW_FIXTURE_NOW_MS),
       );
@@ -171,6 +184,7 @@ void describe('MCP UiTree multi-line layout, attention priority, and cap boundar
       assert.equal(lines.length, 2, `${ver}: idle session should collapse to 2 rows:\n${lines.join('\n')}`);
       assert.equal(lines.join('\n').includes('Skills'), false);
       assert.equal(lines.join('\n').includes('MCPs'), false);
+      assert.equal(lines.join('\n').includes('exec'), false);
     }
   });
 
@@ -194,12 +208,12 @@ void describe('MCP UiTree multi-line layout, attention priority, and cap boundar
     const eff = resolveEffectiveConfig(createDefaultHudConfig('full'));
     const tree = renderMcpUiTree(buildSnapshotViewModel(mixedState, eff, PREVIEW_FIXTURE_NOW_MS));
     const rendered = renderCodexUiTreeText(tree);
-    const mcpIdx = rendered.indexOf('◐ MCPs (2) !1:');
+    const mcpIdx = rendered.indexOf('◐ MCPs (3) !1:');
     const agentIdx = rendered.indexOf('◐ Agents (1/2):');
     assert.ok(mcpIdx >= 0 && agentIdx >= 0, `expected both MCPs and Agents in:\n${rendered}`);
     assert.ok(mcpIdx < agentIdx, `running+failing MCPs should precede cleanly running Agents:\n${rendered}`);
     assert.ok(
-      JSON.stringify(tree).includes('"color":"yellow"},"children":["◐ MCPs (2) !1: "]'),
+      JSON.stringify(tree).includes('"color":"yellow"},"children":["◐ MCPs (3) !1: "]'),
       'running MCP header should use yellow to match ◐ icon across ANSI and UiTree',
     );
   });
@@ -215,26 +229,27 @@ void describe('MCP UiTree multi-line layout, attention priority, and cap boundar
     assert.ok(measureUiTree(capped).nodes <= UITREE_MAX_NODES);
   });
 
-  void it('preserves spacing around tool overflow marker (+N) respecting maxItemsPerLine', () => {
+  void it('bounds MCP and agents-preset tool overflow markers (+N) by maxItemsPerLine', () => {
     const base = createPreviewSessionState();
     const defaultEff = resolveEffectiveConfig(createDefaultHudConfig('full'));
-    const overflowTools = Array.from({ length: 14 }, (_, i) =>
-      makeTool(`ov-${i}`, `tool_${String(i + 1).padStart(2, '0')}`, 'completed', 1_000 + i * 10),
-    );
+    const overflowMcps = Array.from({ length: 14 }, (_, i) => `mcp_${String(i + 1).padStart(2, '0')}`);
     const defaultTree = renderMcpUiTree(
-      buildSnapshotViewModel({ ...base, tools: overflowTools }, defaultEff, PREVIEW_FIXTURE_NOW_MS),
+      buildSnapshotViewModel({ ...base, mcps: [], loadedMcpServers: overflowMcps }, defaultEff, PREVIEW_FIXTURE_NOW_MS),
     );
     assertValidCodexUiTreeJson(JSON.stringify(defaultTree), { allowV2: false });
-    assert.ok(renderCodexUiTreeText(defaultTree).includes('✓ tool_04 ×1 | (+10)'));
+    assert.ok(renderCodexUiTreeText(defaultTree).includes('✓ MCPs (14): mcp_01, mcp_02, mcp_03, mcp_04, (+10)'));
 
     const max12Eff = resolveEffectiveConfig({ ...createDefaultHudConfig('full'), maxItemsPerLine: 12 });
     const max12Tree = renderMcpUiTree(
-      buildSnapshotViewModel({ ...base, tools: overflowTools }, max12Eff, PREVIEW_FIXTURE_NOW_MS),
+      buildSnapshotViewModel({ ...base, mcps: [], loadedMcpServers: overflowMcps }, max12Eff, PREVIEW_FIXTURE_NOW_MS),
     );
     assertValidCodexUiTreeJson(JSON.stringify(max12Tree), { allowV2: false });
-    assert.ok(renderCodexUiTreeText(max12Tree).includes('✓ tool_12 ×1 | (+2)'));
+    assert.ok(renderCodexUiTreeText(max12Tree).includes('mcp_12, (+2)'));
 
     // Presets without 'activity' (such as 'agents') still forward the 12-item plain summary bound.
+    const overflowTools = Array.from({ length: 14 }, (_, i) =>
+      makeTool(`ov-${i}`, `tool_${String(i + 1).padStart(2, '0')}`, 'completed', 1_000 + i * 10),
+    );
     const agentsEff = resolveEffectiveConfig(createDefaultHudConfig('agents'));
     const agentsSummary = renderPlainStatuslineSummary(
       buildSnapshotViewModel({ ...base, tools: overflowTools }, agentsEff, PREVIEW_FIXTURE_NOW_MS),

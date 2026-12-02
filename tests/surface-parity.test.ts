@@ -119,6 +119,18 @@ void describe('PARITY-01: all 5 surfaces render identical numeric metrics and ag
     const base = createPreviewSessionState();
     const withFail = {
       ...base,
+      mcps: [
+        ...base.mcps,
+        {
+          id: 'mcp-fail',
+          server: 'github',
+          tool: 'create_issue',
+          status: 'failed' as const,
+          startedAtMs: PREVIEW_FIXTURE_NOW_MS - 300,
+          completedAtMs: PREVIEW_FIXTURE_NOW_MS - 200,
+          durationMs: 100,
+        },
+      ],
       tools: [
         ...base.tools,
         {
@@ -152,12 +164,17 @@ void describe('PARITY-01: all 5 surfaces render identical numeric metrics and ag
     });
     const fullVm = buildSnapshotViewModel(withFail, fullEff, PREVIEW_FIXTURE_NOW_MS);
     const compactVm = buildSnapshotViewModel(withFail, compactEff, PREVIEW_FIXTURE_NOW_MS);
-    assert.ok(renderCodexUiTreeText(renderMcpUiTree(fullVm)).includes('◐ exec ×3 (!1)'));
-    assert.ok(renderCodexUiTreeText(renderMcpUiTree(fullVm)).includes('✗ read_file ×1'));
-    assert.ok(stripAnsi(renderAnsiBar(compactVm)).includes('◐ exec ×3 (!1)'));
+    assert.ok(
+      renderCodexUiTreeText(renderMcpUiTree(fullVm)).includes('◐ MCPs (3) !1: ◐ context7, ✗ github ×2, sqlite'),
+    );
+    assert.equal(renderCodexUiTreeText(renderMcpUiTree(fullVm)).includes('exec ×'), false);
+    assert.ok(stripAnsi(renderAnsiBar(compactVm)).includes('◐ MCPs (3) !1: ◐ context7, ✗ github ×2, sqlite'));
+    assert.ok(stripAnsi(renderAnsiBar(fullVm)).includes('◐ MCPs (3) !1'));
     assert.ok(stripAnsi(renderAnsiBar(fullVm)).includes('✗ read_file(bad.ts)'));
-    assert.ok(renderTmuxBar(fullVm).includes('◐ exec ×3 (!1)'));
-    assert.ok(renderTmuxBar(fullVm).includes('✗ read_file ×1'));
+    assert.ok(renderTmuxBar(fullVm).includes('◐ MCPs (3) !1'));
+    assert.equal(renderTmuxBar(fullVm).includes('exec ×'), false);
+    assert.ok(stripAnsi(renderInspectorFrame(fullVm)).includes('fails:1'));
+    assert.ok(renderMarkdownSnapshot(fullVm).markdown.includes('fails: 1'));
 
     // Supplement preset preserves dir+git -> duration -> perf -> badges -> quota order and omits model/context.
     const suppEff = resolveEffectiveConfig(createDefaultHudConfig('supplement'), {
@@ -248,11 +265,13 @@ void describe('PARITY-01: all 5 surfaces render identical numeric metrics and ag
     assert.ok(agentsS1.includes('Agents:'));
     assert.ok(agentsS1.includes('◐ exec ×3 (!1)'), `expected aggregated tool frequency in S1 agents:\n${agentsS1}`);
     assert.equal(agentsS1.split('exec').length - 1, 1, `duplicate exec in S1 agents:\n${agentsS1}`);
+    assert.ok(agentsS1.includes('✗ github ×2 (!1)'), `expected MCP fail count in S1 agents:\n${agentsS1}`);
+    assert.ok(agentsS1.includes('○ sqlite'), `expected mounted MCP symbol in S1 agents:\n${agentsS1}`);
     assert.ok(agentsS3.includes('Agents ('));
     assert.ok(agentsS3.includes('◐ exec ×3 (!1)'));
   });
 
-  void it('keeps S1 MCP v1 and v2 free of idle clutter with priority-ordered active counts while S4/S5 retain full inventory', () => {
+  void it('renders S1 MCP v1 and v2 on 3 semantic rows with mounted external MCPs while S4/S5 retain full inventory', () => {
     const base = createPreviewSessionState();
     const fullEff = resolveEffectiveConfig(createDefaultHudConfig('full'), {
       termWidth: 160,
@@ -271,21 +290,21 @@ void describe('PARITY-01: all 5 surfaces render identical numeric metrics and ag
       ['S1 v1', s1V1],
       ['S1 v2', s1V2],
     ] as const) {
-      assert.equal(output.split('\n').length, 4, `${label} should render 4 structured rows:\n${output}`);
-      assert.ok(output.includes('◐ exec ×2 | ✓ apply_patch ×1'), `unexpected ${label} tools:\n${output}`);
+      assert.equal(output.split('\n').length, 3, `${label} should render 3 structured rows:\n${output}`);
+      assert.equal(output.includes('exec ×'), false, `${label} leaked built-in tools:\n${output}`);
       assert.ok(
         output.includes(
-          '◐ Agents (1/2): ◐ security_audit, ✓ test_runner │ ◐ MCPs (2): ◐ context7, github │ ✓ Skills (2): codebase-design ×2, tdd',
+          '◐ MCPs (3): ◐ context7, github, sqlite │ ◐ Agents (1/2): ◐ security_audit, ✓ test_runner │ ✓ Skills (2): codebase-design ×2, tdd',
         ),
         `unexpected ${label} priority-ordered extension row:\n${output}`,
       );
       assert.equal(output.includes('security-and-hardening'), false, `${label} leaked idle skill:\n${output}`);
-      assert.equal(output.includes('sqlite'), false, `${label} leaked idle MCP:\n${output}`);
       assert.equal(output.split('codebase-design').length - 1, 1, `${label} duplicated skill name:\n${output}`);
     }
 
+    assert.ok(stripAnsi(renderAnsiBar(fullVm)).includes('◐ MCPs (3) │ ◐ Agents (1/2) │ ✓ Skills (2)'));
     assert.ok(s3.includes('◐ Agents (1/2)'), `missing ◐ Agents (1/2) in S3:\n${s3}`);
-    assert.ok(s3.includes('◐ MCPs (2)'), `missing ◐ MCPs (2) in S3:\n${s3}`);
+    assert.ok(s3.includes('◐ MCPs (3)'), `missing ◐ MCPs (3) in S3:\n${s3}`);
     assert.ok(s3.includes('✓ Skills (2)'), `missing ✓ Skills (2) in S3:\n${s3}`);
     // S4 Inspector and S5 Markdown keep full invoked/loaded inventory.
     assert.ok(s4.includes('Skills (2/4)'), `missing Skills (2/4) in S4:\n${s4}`);
@@ -294,7 +313,7 @@ void describe('PARITY-01: all 5 surfaces render identical numeric metrics and ag
     assert.ok(s5.includes('## MCPs (2/3)'), `missing ## MCPs (2/3) in S5:\n${s5}`);
   });
 
-  void it('splits tools and extensions on compact ANSI bar, hides idle zero-call categories, and bounds overflow by maxItemsPerLine', () => {
+  void it('keeps compact ANSI bar to 3 rows aligned with S1, hides built-in-only MCPs, and bounds overflow by maxItemsPerLine', () => {
     const base = createPreviewSessionState();
     const compactEff = resolveEffectiveConfig(createDefaultHudConfig('compact'), {
       termWidth: 200,
@@ -302,11 +321,10 @@ void describe('PARITY-01: all 5 surfaces render identical numeric metrics and ag
     });
     const compactS2 = stripAnsi(renderAnsiBar(buildSnapshotViewModel(base, compactEff, PREVIEW_FIXTURE_NOW_MS)));
     const compactLines = compactS2.split('\n');
-    assert.equal(compactLines.length, 4, `compact S2 should split into 4 rows like S1:\n${compactS2}`);
-    assert.ok(compactLines[2]?.includes('◐ exec ×2 | ✓ apply_patch ×1'), `unexpected compact S2 tools:\n${compactS2}`);
+    assert.equal(compactLines.length, 3, `compact S2 should stay on 3 rows like S1:\n${compactS2}`);
     assert.ok(
-      compactLines[3]?.includes(
-        '◐ Agents (1/2): ◐ security_audit, ✓ test_runner │ ◐ MCPs (2): ◐ context7, github │ ✓ Skills (2): codebase-design ×2, tdd',
+      compactLines[2]?.includes(
+        '◐ MCPs (3): ◐ context7, github, sqlite │ ◐ Agents (1/2): ◐ security_audit, ✓ test_runner │ ✓ Skills (2): codebase-design ×2, tdd',
       ),
       `unexpected compact S2 extensions:\n${compactS2}`,
     );
@@ -315,14 +333,14 @@ void describe('PARITY-01: all 5 surfaces render identical numeric metrics and ag
       termWidth: 160,
       detectedColorMode: 'none',
     });
-    const idleState = { ...base, skills: [], mcps: [] };
+    const idleState = { ...base, skills: [], mcps: [], loadedMcpServers: ['codex_apps', 'codex_hud', 'codex_tui'] };
     const idleVm = buildSnapshotViewModel(idleState, fullEff, PREVIEW_FIXTURE_NOW_MS);
     const idleS1 = renderCodexUiTreeText(renderMcpUiTree(idleVm));
     const idleS3 = renderTmuxBar(idleVm);
     assert.equal(idleS1.includes('Skills'), false, `idle loaded skills leaked into S1:\n${idleS1}`);
-    assert.equal(idleS1.includes('MCPs'), false, `idle mounted MCPs leaked into S1:\n${idleS1}`);
+    assert.equal(idleS1.includes('MCPs'), false, `built-in MCPs leaked into S1:\n${idleS1}`);
     assert.equal(idleS3.includes('Skills'), false, `idle loaded skills leaked into S3:\n${idleS3}`);
-    assert.equal(idleS3.includes('MCPs'), false, `idle mounted MCPs leaked into S3:\n${idleS3}`);
+    assert.equal(idleS3.includes('MCPs'), false, `built-in MCPs leaked into S3:\n${idleS3}`);
 
     const manySkills = Array.from({ length: 14 }, (_, idx) => ({
       name: `skill-${String(idx + 1).padStart(2, '0')}`,

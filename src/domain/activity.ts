@@ -204,6 +204,18 @@ function aggregateSkills(
   return { items, invoked, loaded: items.length };
 }
 
+const BUILTIN_CODEX_MCP_SERVERS: ReadonlySet<string> = new Set([
+  'codex_apps',
+  'codex_tui',
+  'codex_hud',
+  'node_repl',
+  'cua_repl',
+]);
+
+function isBuiltinCodexMcp(server: string): boolean {
+  return BUILTIN_CODEX_MCP_SERVERS.has(server.toLowerCase().replaceAll('-', '_'));
+}
+
 function aggregateMcps(
   rawMcps: readonly RawMcpEvent[],
   loadedServers: readonly string[],
@@ -220,7 +232,7 @@ function aggregateMcps(
 
   for (const rawServer of loadedServers) {
     const server = truncatePlainChars(rawServer, 40);
-    if (server.length === 0) continue;
+    if (server.length === 0 || isBuiltinCodexMcp(server)) continue;
     if (!byServer.has(server)) {
       byServer.set(server, {
         server,
@@ -237,7 +249,7 @@ function aggregateMcps(
   for (const ev of rawMcps) {
     const server = truncatePlainChars(ev.server, 40);
     const tool = truncatePlainChars(ev.tool, 40);
-    if (server.length === 0) continue;
+    if (server.length === 0 || isBuiltinCodexMcp(server)) continue;
     if (ev.status === 'running') running += 1;
     if (ev.status === 'failed') failed += 1;
 

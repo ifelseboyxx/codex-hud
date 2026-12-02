@@ -3,10 +3,11 @@
  * Extracts strictly scalar counters, timestamps, and sanitized identifiers; raw prompts,
  * tool_input, tool_response, file diffs, and assistant text are discarded immediately per line.
  */
-import { isFiniteNum, isPlainObject, nonEmptyStr, parseIsoTimestampMs } from '../../domain/guards.ts';
+import { isFiniteNum, isPlainObject, isSafeObjectKey, nonEmptyStr, parseIsoTimestampMs } from '../../domain/guards.ts';
 import type { ActivityItemStatus, RawRequestUsageSample, RawTokenTotals } from '../../domain/session-state.ts';
 import { computeDecodeTokensPerSec } from '../../domain/telemetry.ts';
 import { truncatePlainChars } from '../../domain/text.ts';
+import { extractImplicitSkillsFromParsedCmd, extractInjectedSkillName } from './skills.ts';
 import {
   addUniqueCatalogEntry,
   extractMcpServerFromToolKey,
@@ -115,35 +116,58 @@ function applyWorldState(acc: RolloutAccumulator, payload: Record<string, unknow
   }
 }
 
+const EXPLICIT_MIRROR_DEDUP_MS = 2_000;
+const EXPLICIT_FOLLOWUP_READ_DEDUP_MS = 60_000;
+
+interface ExplicitOriginRecord {
+  readonly origin: 'user' | 'injected';
+  readonly tsMs: number | null;
+}
+
+const lastExplicitOriginByAcc = new WeakMap<RolloutAccumulator, Map<string, ExplicitOriginRecord>>();
+
 function recordSkillUse(
   acc: RolloutAccumulator,
   rawName: string,
   source: 'explicit' | 'implicit',
   tsMs: number | null,
+  explicitOrigin?: 'user' | 'injected',
 ): void {
   const name = truncatePlainChars(rawName, 48);
-  if (name.length === 0) return;
-  const existing = acc.skills[name];
+  if (name.length === 0 || !isSafeObjectKey(name)) return;
+  const existing = Object.hasOwn(acc.skills, name) ? acc.skills[name] : undefined;
   if (!existing && Object.keys(acc.skills).length >= MAX_RETAINED_SKILLS) return;
+
+  if (source === 'explicit' && explicitOrigin !== undefined) {
+    let originMap = lastExplicitOriginByAcc.get(acc);
+    if (!originMap) {
+      originMap = new Map();
+      lastExplicitOriginByAcc.set(acc, originMap);
+    }
+    const prevOrigin = originMap.get(name);
+    if (
+      prevOrigin !== undefined &&
+      prevOrigin.origin !== explicitOrigin &&
+      (tsMs === null || prevOrigin.tsMs === null || Math.abs(tsMs - prevOrigin.tsMs) <= EXPLICIT_MIRROR_DEDUP_MS)
+    ) {
+      return;
+    }
+    originMap.set(name, { origin: explicitOrigin, tsMs });
+  }
+
+  const suppressRedundantRead =
+    source === 'implicit' &&
+    existing?.source === 'explicit' &&
+    (tsMs === null ||
+      existing.lastUsedAtMs === null ||
+      Math.abs(tsMs - existing.lastUsedAtMs) <= EXPLICIT_FOLLOWUP_READ_DEDUP_MS);
+
   acc.skills[name] = {
     name,
     source: existing?.source === 'explicit' ? 'explicit' : source,
-    invokedCount: (existing?.invokedCount ?? 0) + 1,
+    invokedCount: suppressRedundantRead ? existing.invokedCount : (existing?.invokedCount ?? 0) + 1,
     lastUsedAtMs: tsMs ?? existing?.lastUsedAtMs ?? null,
   };
-}
-
-function extractImplicitSkillFromParsedCmd(parsedCmd: unknown): string | null {
-  if (!Array.isArray(parsedCmd)) return null;
-  for (const act of parsedCmd) {
-    if (!isPlainObject(act) || act.type !== 'read' || typeof act.path !== 'string') continue;
-    const norm = act.path.replace(/\\/g, '/');
-    if (!norm.endsWith('/SKILL.md')) continue;
-    const parts = norm.split('/');
-    const parent = parts[parts.length - 2];
-    if (parent && parent.length > 0 && parent !== 'skills') return parent;
-  }
-  return null;
 }
 
 function extractSafeCmdTarget(parsedCmd: unknown): string | null {
@@ -193,15 +217,21 @@ function applyItemCompleted(acc: RolloutAccumulator, payload: Record<string, unk
     return;
   }
   if (itemType === 'CommandExecution') {
-    const implicitSkill = extractImplicitSkillFromParsedCmd(item.parsed_cmd);
-    if (implicitSkill !== null) recordSkillUse(acc, implicitSkill, 'implicit', completedMs);
+    const status = normalizeRolloutStatus(item.status);
+    const rawStatus = typeof item.status === 'string' ? item.status.trim().toLowerCase() : '';
+    const exitCode = isFiniteNum(item.exit_code) ? item.exit_code : null;
+    if (rawStatus === 'completed' && (exitCode === null || exitCode === 0)) {
+      for (const skillName of extractImplicitSkillsFromParsedCmd(item.parsed_cmd, MAX_RETAINED_SKILLS)) {
+        recordSkillUse(acc, skillName, 'implicit', completedMs);
+      }
+    }
     pushBoundedItem(
       acc.completedTools,
       {
         id,
         name: 'exec',
         target: extractSafeCmdTarget(item.parsed_cmd),
-        status: normalizeRolloutStatus(item.status),
+        status,
         startedAtMs: startedMs,
         completedAtMs: completedMs,
         durationMs,
@@ -260,7 +290,7 @@ function applyItemCompleted(acc: RolloutAccumulator, payload: Record<string, unk
     const inputs = Array.isArray(item.content) ? item.content : Array.isArray(item.inputs) ? item.inputs : [];
     for (const part of inputs) {
       if (isPlainObject(part) && part.type === 'skill' && typeof part.name === 'string') {
-        recordSkillUse(acc, part.name, 'explicit', completedMs);
+        recordSkillUse(acc, part.name, 'explicit', completedMs, 'user');
       }
     }
     return;
@@ -335,6 +365,14 @@ function applyResponseItem(acc: RolloutAccumulator, payload: Record<string, unkn
   if (pType === 'custom_tool_call_output' || pType === 'function_call_output') {
     const callId = nonEmptyStr(payload.call_id);
     if (callId !== undefined) delete acc.openCalls[callId];
+    return;
+  }
+  if (pType === 'message' && payload.role === 'user' && Array.isArray(payload.content)) {
+    for (const part of payload.content) {
+      if (!isPlainObject(part) || typeof part.text !== 'string') continue;
+      const skillName = extractInjectedSkillName(part.text);
+      if (skillName !== null) recordSkillUse(acc, skillName, 'explicit', tsMs, 'injected');
+    }
   }
 }
 
@@ -365,7 +403,7 @@ function applyEventMsg(acc: RolloutAccumulator, payload: Record<string, unknown>
   }
   if (evType === 'task_complete') {
     acc.runState = 'ready';
-    acc.openCalls = {};
+    acc.openCalls = Object.create(null) as RolloutAccumulator['openCalls'];
     if (isFiniteNum(payload.time_to_first_token_ms) && payload.time_to_first_token_ms >= 0) {
       acc.lastTurnTtftMs = Math.round(payload.time_to_first_token_ms);
     }
@@ -373,7 +411,7 @@ function applyEventMsg(acc: RolloutAccumulator, payload: Record<string, unknown>
   }
   if (evType === 'turn_aborted') {
     acc.runState = 'ready';
-    acc.openCalls = {};
+    acc.openCalls = Object.create(null) as RolloutAccumulator['openCalls'];
     return;
   }
   if (evType === 'token_count') {

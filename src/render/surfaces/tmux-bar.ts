@@ -1,7 +1,7 @@
 import { formatCompactTokens, formatSessionElapsed } from '../../domain/telemetry.ts';
 import { escapeTmuxText } from '../../domain/text.ts';
 import type { SnapshotViewModel } from '../../domain/view-model.ts';
-import { buildActivitySummaryCategories } from '../lines/activity.ts';
+import { buildActivitySummaryCategories, formatToolFrequencyLabels } from '../lines/activity.ts';
 import { formatLocationPlain, formatModelPlain, formatPerfPlainParts } from '../lines/identity.ts';
 import { formatContextPctText, formatQuotaWindowPlain } from '../lines/usage.ts';
 
@@ -99,16 +99,26 @@ export function renderTmuxBar(vm: SnapshotViewModel): string {
     }
   }
 
+  const hasActivity = vm.enabledLines.includes('activity');
   const allCats = buildActivitySummaryCategories(vm);
-  const selectedCats = vm.enabledLines.includes('activity')
-    ? allCats
-    : allCats.filter((cat) => vm.enabledLines.includes(cat.kind));
-  if (selectedCats.length > 0) {
-    const actBits = selectedCats.map((cat) =>
-      cat.kind === 'tools' && cat.detailList !== null ? cat.detailList : cat.header,
-    );
-    const hasFail = selectedCats.some((cat) => cat.hasFailure);
-    parts.push(tmuxStyle(hasFail ? 'fg=yellow' : 'fg=colour245', actBits.join(' │ '), colored));
+  const selectedCats = hasActivity ? allCats : allCats.filter((cat) => vm.enabledLines.includes(cat.kind));
+  const actBits: string[] = [];
+  let hasActFail = selectedCats.some((cat) => cat.hasFailure);
+
+  if (!hasActivity && vm.enabledLines.includes('tools')) {
+    const formattedTools = formatToolFrequencyLabels(vm);
+    if (formattedTools.entries.length > 0) {
+      const toolParts = [...formattedTools.entries];
+      if (formattedTools.overflowCount > 0) toolParts.push(`(+${formattedTools.overflowCount})`);
+      actBits.push(toolParts.join(' | '));
+      if (formattedTools.hasFailure) hasActFail = true;
+    }
+  }
+  for (const cat of selectedCats) {
+    actBits.push(cat.header);
+  }
+  if (actBits.length > 0) {
+    parts.push(tmuxStyle(hasActFail ? 'fg=yellow' : 'fg=colour245', actBits.join(' │ '), colored));
   }
 
   if (parts.length === 0) return '';

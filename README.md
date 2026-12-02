@@ -5,7 +5,7 @@
 # codex-hud
 
 **A zero-credential live terminal HUD and native MCP Statusline Provider for OpenAI Codex CLI.**<br>
-Live model capsule, folder + Git status, session duration (`◷`), decode `token/s` / TTFT / Cache%, 10-cell Context bar, 5h/7d quota countdown + depletion pace (`~0% ETA`), and invoked tools, skills &amp; MCPs — zero network, zero runtime dependencies.
+Live model capsule, folder + Git status, session duration (`◷`), decode `token/s` / TTFT / Cache%, 10-cell Context bar, 5h/7d quota countdown + depletion pace (`~0% ETA`), and active skills, external MCP servers &amp; subagents — zero network, zero runtime dependencies.
 
 [![CI](https://github.com/ifelseboyxx/codex-hud/actions/workflows/ci.yml/badge.svg)](https://github.com/ifelseboyxx/codex-hud/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -35,13 +35,12 @@ Codex CLI's built-in `[tui] status_line` wraps cleanly, but omits workspace + Gi
 
 ## What you see
 
-In native Codex CLI (`S1`, `full` preset — dynamic 2–4 semantic rows on both `0.171–0.173` and `>= 0.174.0`), identity & performance sit up front, followed by the 10-cell Context bar, 5h/7d quota countdown + depletion ETA, tool frequencies (running -> failed -> high-count), and active-only subagents, MCPs, and skills (zero-call idle items stay hidden, collapsing to 2 rows when idle):
+In native Codex CLI (`S1`, `full` preset — compact 2–3 semantic rows on both `0.171–0.173` and `>= 0.174.0`, fitting within Codex's typical 3-row footer cap without pushing skills/MCPs onto a clipped 4th row; host height/width limits still apply on very small terminals), identity & performance sit up front, followed by the 10-cell Context bar + 5h/7d quota countdown/ETA, and row 3 highlighting active skills, mounted/active external MCP servers (excluding Codex built-in pseudo-MCPs), and subagents (collapsing cleanly to 2 rows when idle):
 
 ```text
 [gpt-5.3-codex ◕ high · Fast] │ codex-hud git:(main +!?$ ↑1) │ ◷ 15m │ 52.4 token/s · TTFT 2.5s · Cache 98% │ [cmp:1]
 Context ███░░░░░░░ 34% (162k/475k) │ 5h: 76% left (3h15m) | 7d: 42% left (4d7h · ~0% 1d23h) │ cost $0.42
-◐ exec ×2 | ✓ apply_patch ×1
-◐ Agents (1/2): ◐ security_audit, ✓ test_runner │ ◐ MCPs (2): ◐ context7, github │ ✓ Skills (2): codebase-design ×2, tdd
+◐ MCPs (3): ◐ context7, github, sqlite │ ◐ Agents (1/2): ◐ security_audit, ✓ test_runner │ ✓ Skills (2): codebase-design ×2, tdd
 ```
 
 In companion ANSI mode (`codex-hud bar --preset full`), per-item detail lines expand cleanly underneath:
@@ -49,7 +48,7 @@ In companion ANSI mode (`codex-hud bar --preset full`), per-item detail lines ex
 ```text
 [gpt-5.3-codex ◕ high · Fast] │ codex-hud git:(main +!?$ ↑1) │ ◷ 15m │ 52.4 token/s · TTFT 2.5s · Cache 98% │ [cmp:1]
 Context ███░░░░░░░ 34% (162k/475k) │ 5h: 76% left (3h15m) | 7d: 42% left (4d7h · ~0% 1d23h) │ cost $0.42
-Tools ◐1/3 │ ◐ Agents (1/2) │ ◐ MCPs (2) │ ✓ Skills (2)
+◐ MCPs (3) │ ◐ Agents (1/2) │ ✓ Skills (2)
 ◐ exec(pnpm verify) | ✓ apply_patch(src/domain/quota.ts) 300ms | ✓ exec(src/render/ansi.ts) 800ms
 Skills (4): $codebase-design ×2, $tdd, codex-hud, security-and-hardening
 MCPs (3): ◐ context7:query-docs | ✓ github:get_pr | ○ sqlite
@@ -58,7 +57,7 @@ Agents: ◐ security_audit:reviewer (gpt-5.3-codex) | ✓ test_runner:verifier (
 
 - **Identity & Telemetry (`identity`)** — bracketed model capsule with effort-tier glyph (`◔ low` / `◑ medium` / `◕ high` / `● xhigh` / `✦ max`) and `Fast` tier, workspace folder + non-locking Git status (`codex-hud git:(main +!?$ ↑1)` with compact `=+!->?$` and `↑↓` flags), elapsed session duration (`◷ 15m`, `◷ 10h 35m`), decode speed (`52.4 token/s`), last-turn `TTFT`, single-request `Cache%` (with `!` anomaly alert), and alert badges (`[! Approval]`, `[cmp:N]`, `[! Cache -Npp]`)
 - **Usage (`usage`)** — color-coded 10-cell `Context █░░░░░░░░░ 34% (162k/475k)` budget bar, `5h` and `7d` remaining quotas with reset countdown and depletion pace ETA (`5h: 76% left (3h15m) | 7d: 42% left (4d7h · ~0% 1d23h)`, `(reset)` when expired, omitting parentheses at `100%`), and host-reported session cost (with offline USD/CNY conversion)
-- **Activity Summary (`activity`)** — left-aligned status icons (`◐` running, `✓` completed, `✗` failed) ordered by live attention weight: tools sorted `running -> failed -> count` (`◐ exec ×2 | ✓ apply_patch ×1`), followed by active-only `◐ Agents (1/2)`, `◐ MCPs (2)`, and `✓ Skills (2)` bounded by `maxItemsPerLine` (zero-call idle items stay hidden in the footer; full loaded inventory remains in `watch`/`-p`/Markdown)
+- **Activity Summary (`activity`)** — single-row extension summary on row 3 (`✓ Skills (2)`, `◐ MCPs (3)`, `◐ Agents (1/2)`) with left-aligned status icons (`◐` running, `✗` failed, `✓` loaded/completed) ordered by live attention weight (`running+failed -> running -> failed -> Skills -> MCPs -> Agents`) and bounded by `maxItemsPerLine`. Shows session-invoked skills (explicit `$skill` and successful `SKILL.md` reads including `rtk read`) and mounted/active external MCP servers (filtering Codex built-in namespaces `codex_apps`/`codex_tui`/`codex_hud`/`node_repl`/`cua_repl`); built-in tool call logs remain available in companion `tools`, `agents` preset (native/tmux when `activity` is omitted), `watch`, `-p`, and Markdown snapshots
 - **Detail Lines (`tools`, `skills`, `mcps`, `agents`)** — width-packed per-target tool calls, explicit (`$`) / implicit (`~`) / loaded skills, mounted (`○`) and active (`◐`/`✓`/`✗`) MCP calls, and subagent states with clickable OSC 8 `+N more` links in companion ANSI views
 
 ### Presets
@@ -66,7 +65,7 @@ Agents: ◐ security_audit:reviewer (gpt-5.3-codex) | ✓ test_runner:verifier (
 | Preset | Default Use | Included Lines (`lines`) | Inline Segments (`segments`) | Highlight |
 | :--- | :--- | :--- | :--- | :--- |
 | `full` *(default)* | Native MCP / wide pane | `identity`, `usage`, `activity`, `tools`, `skills`, `mcps`, `agents` | All enabled | Complete telemetry and activity |
-| `compact` | Medium pane | `identity`, `usage`, `activity` | All enabled | Summary rows with inline invoked tool/skill/MCP names |
+| `compact` | Medium pane | `identity`, `usage`, `activity` | All enabled | Compact 3-row summary with inline invoked skills, external MCPs, and subagents |
 | `agents` | Multi-agent workflows | `identity`, `usage`, `agents`, `tools`, `mcps` | `model`, `git`, `duration`, `perf`, `badges`, `context`, `quota` | Subagents, tools, and MCP calls first |
 | `minimal` | Small terminal | `identity`, `usage` | `model`, `duration`, `badges`, `context`, `quota` | Core model, duration, context, quota, and alerts |
 | `zen` | Distraction-free | `usage` | `context`, `quota` | Context and quota only (skips Git & Hooks collectors) |
