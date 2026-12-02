@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.5.1] - 2026-12-02
+
+### Fixed
+
+- **Stable Cold-Start Context Bar across All 5 Surfaces (`S1`-`S5`)**: Kept the 10-cell `Context` bar rendered before first-turn token usage arrives (`Context ░░░░░░░░░░ 0%`, `Context ░░░░░░░░░░ 0% (0/512k)` when only the effective window is known, and `Context ░░░░░░░░░░ -- (172k)` when positive tokens lack a window) so row 2 never jumps on cold start in native MCP `UiTree` (v1 & v2), ANSI bar (including narrow mode), tmux bar, Watch/Popup inspector, or Markdown snapshots, while still hiding `Context` on presets that disable the segment (such as `supplement`).
+- **Unified Progress-Bar Math & Zero-Usage Styling Parity**: Extracted `computeProgressBarCells` (`ProgressBarCells` with prebuilt `filledText`/`emptyText`) in `src/render/ansi.ts` and `describeContextDisplay` (`hasProgress`) in `src/render/lines/usage.ts` as the single source of truth across all 5 surfaces, ensuring explicit `usedTokens: 0` matches `usedTokens: null` muted styling and eliminating redundant empty-bar ANSI color escapes.
+
 ## [v0.5.0] - 2026-12-02
 
 ### Changed
