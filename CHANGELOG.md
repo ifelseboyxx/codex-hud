@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.5.0] - 2026-12-02
+
+### Changed
+
+- **Compact 2-3 Row Default Statusline (`Skills │ MCPs │ Agents`)**: Removed built-in tool call noise (`exec`, `web.search`, `ImageView`, `apply_patch`) from the default `activity` summary row and merged active skills, mounted/active external MCP servers, and subagents onto row 3 (`running+failed -> running -> failed -> Skills -> MCPs -> Agents`), preventing Codex CLI's 3-row footer cap from truncating Skills/MCPs on standard terminals. Built-in tool frequencies remain accessible in companion `tools`, the `agents` preset, `watch`, `-p`, and Markdown snapshots.
+- **Mounted External MCP Visibility & Built-In Filtering**: Surfaced mounted external MCP servers on row 3 as soon as they connect in `world_state.tools` (switching live to `◐` when running and `✗` / `!N` when failing), while filtering Codex's five built-in pseudo-MCP namespaces (`codex_apps`, `codex_tui`, `codex_hud`/`codex-hud`, `node_repl`, `cua_repl`) uniformly across all 5 surfaces.
+- **Native Independent `mcps` Line & Shared Tool Badges**: Aligned `buildDetailLineChildren('mcps')` with ANSI (`○` for mounted servers and `(!N)` failure counts), removed dead `ActivitySummaryCategory` fields, and extracted shared `formatToolFrequencyLabels` across `mcp-uitree-activity` and `tmux-bar`.
+
+### Fixed
+
+- **Implicit & Injected Skill Detection (`rtk read`, Shell Reads, Forked Threads)**: Extracted a single-pass quote-aware shell read parser (`src/collectors/rollout/skills.ts`) capturing `SKILL.md` loads from `rtk read`, `cat`, `head`, `tail`, `sed`, `nl`, `bat`, `less`, `more`, `awk`, `$HOME` prefixes, and multi-file compound commands while rejecting non-completed (`failed`, `declined`, `canceled`, missing status, non-zero exit), search, wildcard, output-redirect, `||` fallback, and `sed`/`awk` script-expression false positives. Added strict `<skill><name>...<path>.../SKILL.md</path>...</skill>` fallback for forked/subagent rollouts with bidirectional cross-source deduplication and same-turn follow-up read suppression.
+- **Rollout Dictionary Hardening & Cache Revision Invalidation**: Switched rollout `skills`, `agents`, and `openCalls` maps to null-prototype dictionaries with `isSafeObjectKey` guards against prototype keys (`__proto__`, `constructor`, `prototype`), replaced `O(N^2)` candidate deduplication with bounded `Set` scanning, and added `parserRev: 2` on `RolloutAccumulator` so stale pre-0.5.0 caches cleanly rescan on upgrade.
+
 ## [v0.4.0] - 2026-12-01
 
 ### Added
