@@ -126,7 +126,7 @@ export function renderInspectorFrame(vm: SnapshotViewModel, options: InspectorRe
       if (perms !== null) idParts.push(perms);
     }
     if (segs.has('git')) {
-      const loc = formatLocationPlain(vm.cwdBasename, vm.git);
+      const loc = formatLocationPlain(vm);
       if (loc.length > 0) idParts.push(loc);
     }
     if (segs.has('duration') && vm.elapsedSeconds !== null) {

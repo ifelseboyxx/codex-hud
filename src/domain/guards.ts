@@ -1,5 +1,5 @@
 export const NODE_RANGE_LABEL: string = '^22.20.0 || >=24.0.0';
-export const CODEX_HUD_VERSION: string = '0.6.0';
+export const CODEX_HUD_VERSION: string = '0.7.0';
 export const MIN_MCP_BASELINE_SEMVER: readonly [number, number, number] = [0, 171, 0];
 export const MIN_MCP_V2_SEMVER: readonly [number, number, number] = [0, 174, 0];
 

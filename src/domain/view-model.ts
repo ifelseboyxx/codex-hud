@@ -45,6 +45,8 @@ export interface ResolvedGitInfo {
   readonly stash: number;
   readonly ahead: number;
   readonly behind: number;
+  readonly diffAdded?: number;
+  readonly diffDeleted?: number;
   readonly flags: string;
   readonly aheadBehind: string;
   readonly summary: string;
@@ -109,6 +111,8 @@ function resolveGitInfo(raw: SessionState['git']): ResolvedGitInfo | null {
   const stash = Math.max(0, Math.floor(raw.stash));
   const ahead = Math.max(0, Math.floor(raw.ahead));
   const behind = Math.max(0, Math.floor(raw.behind));
+  const diffAdded = Number.isSafeInteger(raw.diffAdded) ? Math.max(0, raw.diffAdded ?? 0) : 0;
+  const diffDeleted = Number.isSafeInteger(raw.diffDeleted) ? Math.max(0, raw.diffDeleted ?? 0) : 0;
   const dirty =
     raw.dirty || staged > 0 || unstaged > 0 || deleted > 0 || renamed > 0 || untracked > 0 || conflicted > 0;
 
@@ -145,6 +149,8 @@ function resolveGitInfo(raw: SessionState['git']): ResolvedGitInfo | null {
     stash,
     ahead,
     behind,
+    diffAdded,
+    diffDeleted,
     flags,
     aheadBehind,
     summary,

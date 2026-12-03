@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.7.0] - 2026-12-03
+
+### Added
+
+- Show Git line additions and deletions beside the branch on all five HUD surfaces when space permits. Counts include staged and unstaged changes to tracked text.
+
+### Security
+
+- Isolate working-tree Git status and diff from repository command configuration. Git compares tracked files without running configured clean or process filters.
+
 ## [v0.6.0] - 2026-12-02
 
 ### Added

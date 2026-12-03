@@ -32,19 +32,24 @@ export function formatModelPlain(model: ResolvedModelInfo, runState: string): st
   return `[${model.name}${extraPart}]`;
 }
 
-export function formatLocationPlain(
-  cwdBasename: string | null,
-  git: ResolvedGitInfo | null,
-  compact: boolean = false,
-): string {
+export function formatGitDiffParts(vm: SnapshotViewModel): Array<{ text: string; color: 'green' | 'red' }> {
+  const { git, config } = vm;
+  if (git === null || config.isNarrow) return [];
+  const { diffAdded = 0, diffDeleted = 0 } = git;
+  const parts: Array<{ text: string; color: 'green' | 'red' }> = [];
+  if (diffAdded > 0) parts.push({ text: `+${diffAdded}`, color: 'green' });
+  if (diffDeleted > 0) parts.push({ text: `-${diffDeleted}`, color: 'red' });
+  return parts;
+}
+
+export function formatLocationPlain(vm: SnapshotViewModel): string {
+  const { cwdBasename, git } = vm;
   const parts: string[] = [];
   if (cwdBasename !== null && cwdBasename.length > 0) {
     parts.push(cwdBasename);
   }
   if (git !== null) {
-    const prefix = git.detached ? `@${git.branch}` : git.branch;
-    const inner = compact ? `${prefix}${git.dirty ? '*' : ''}` : git.summary;
-    parts.push(`git:(${inner})`);
+    parts.push(`git:(${git.summary})`, ...formatGitDiffParts(vm).map(({ text }) => text));
   }
   return parts.join(' ');
 }
@@ -91,7 +96,7 @@ function formatAnsiAheadBehind(git: ResolvedGitInfo, p: AnsiPalette): string {
   return parts.join('');
 }
 
-function formatLocationAnsi(vm: SnapshotViewModel, p: AnsiPalette): string | null {
+function formatLocationAnsi(vm: SnapshotViewModel, p: AnsiPalette, budget: number): string | null {
   const parts: string[] = [];
   if (vm.cwdBasename !== null && vm.cwdBasename.length > 0) {
     parts.push(`${p.bold}${p.blue}${vm.cwdBasename}${p.reset}`);
@@ -111,6 +116,8 @@ function formatLocationAnsi(vm: SnapshotViewModel, p: AnsiPalette): string | nul
         suffixParts.length > 0 ? ` ${suffixParts.join(' ')}` : vm.git.dirty ? `${p.yellow}*${p.reset}` : '';
       parts.push(`${p.cyan}git:(${p.green}${prefix}${innerSuffix}${p.cyan})${p.reset}`);
     }
+    const stats = formatGitDiffParts(vm).map(({ text, color }) => `${p[color]}${text}${p.reset}`);
+    if (stats.length > 0 && visibleLen([...parts, ...stats].join(' ')) < budget) parts.push(...stats);
   }
   return parts.length > 0 ? parts.join(' ') : null;
 }
@@ -194,6 +201,8 @@ export function formatPerfPlainParts(vm: SnapshotViewModel): string[] {
 
 export function renderIdentityLines(vm: SnapshotViewModel, palette: AnsiPalette): string[] {
   const segs = vm.enabledSegments;
+  const sep = ` ${palette.gray}│${palette.reset} `;
+  const budget = resolveLineBudget(vm.config.termWidth);
   const primaryParts: string[] = [];
   if (segs.has('model')) {
     primaryParts.push(formatModelAnsi(vm, palette));
@@ -203,7 +212,8 @@ export function renderIdentityLines(vm: SnapshotViewModel, palette: AnsiPalette)
     if (perms !== null) primaryParts.push(perms);
   }
   if (segs.has('git')) {
-    const loc = formatLocationAnsi(vm, palette);
+    const prefixWidth = primaryParts.length > 0 ? visibleLen(primaryParts.join(sep) + sep) : 0;
+    const loc = formatLocationAnsi(vm, palette, budget - prefixWidth);
     if (loc !== null) primaryParts.push(loc);
   }
   if (segs.has('duration')) {
@@ -222,9 +232,6 @@ export function renderIdentityLines(vm: SnapshotViewModel, palette: AnsiPalette)
   }
 
   if (primaryParts.length === 0 && tailParts.length === 0) return [];
-  const sep = ` ${palette.gray}│${palette.reset} `;
-  const budget = resolveLineBudget(vm.config.termWidth);
-
   if (primaryParts.length === 0) {
     return [truncateToWidth(tailParts.join(sep), budget)];
   }

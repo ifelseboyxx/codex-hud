@@ -38,7 +38,7 @@ Codex CLI 内置的 `[tui] status_line` 虽已支持自动折行，但缺少工�
 在 Codex CLI 原生底栏（`S1`，`full` 预设；`0.171–0.173` 与 `>= 0.174.0` 均为紧凑 2–3 个语义行，常规 3 行高度窗口下不再将 Skills/MCP 挤出第 4 行截断，极矮/极窄终端仍遵循宿主窗口约束）中，身份与性能指标居前，随后是 10 格上下文进度条与 5h/7d 配额倒计时/耗尽预测，第 3 行直接聚焦本会话实际激活的 Skills、已挂载/活跃的外部 MCP（自动过滤 Codex 内置伪 MCP）以及子代理（空会话收敛为 2 行）：
 
 ```text
-[gpt-5.3-codex ◕ high · Fast] │ codex-hud git:(main +!?$ ↑1) │ ◷ 15m │ 52.4 token/s · TTFT 2.5s · Cache 98% │ [cmp:1]
+[gpt-5.3-codex ◕ high · Fast] │ codex-hud git:(main +!?$ ↑1) +503 -149 │ ◷ 15m │ 52.4 token/s · TTFT 2.5s · Cache 98% │ [cmp:1]
 Context ███░░░░░░░ 34% (162k/475k) │ 5h: 76% left (3h15m) | 7d: 42% left (4d7h · ~0% 1d23h) │ cost $0.42
 ◐ MCPs (3): ◐ context7, github, sqlite │ ◐ Agents (1/2): ◐ security_audit, ✓ test_runner │ ✓ Skills (2): codebase-design ×2, tdd
 ```
@@ -46,7 +46,7 @@ Context ███░░░░░░░ 34% (162k/475k) │ 5h: 76% left (3h15m) 
 在外置 ANSI 伴随模式（`codex-hud bar --preset full`）下，下方同步展开逐项明细：
 
 ```text
-[gpt-5.3-codex ◕ high · Fast] │ codex-hud git:(main +!?$ ↑1) │ ◷ 15m │ 52.4 token/s · TTFT 2.5s · Cache 98% │ [cmp:1]
+[gpt-5.3-codex ◕ high · Fast] │ codex-hud git:(main +!?$ ↑1) +503 -149 │ ◷ 15m │ 52.4 token/s · TTFT 2.5s · Cache 98% │ [cmp:1]
 Context ███░░░░░░░ 34% (162k/475k) │ 5h: 76% left (3h15m) | 7d: 42% left (4d7h · ~0% 1d23h) │ cost $0.42
 ◐ MCPs (3) │ ◐ Agents (1/2) │ ✓ Skills (2)
 ◐ exec(pnpm verify) | ✓ apply_patch(src/domain/quota.ts) 300ms | ✓ exec(src/render/ansi.ts) 800ms
@@ -55,7 +55,7 @@ MCPs (3): ◐ context7:query-docs | ✓ github:get_pr | ○ sqlite
 Agents: ◐ security_audit:reviewer (gpt-5.3-codex) | ✓ test_runner:verifier (gpt-5.3-codex)
 ```
 
-- **身份与遥测（`identity`）** — 带推理档位图标（`◔ low` / `◑ medium` / `◕ high` / `● xhigh` / `✦ max`）与 `Fast` 标识的模型胶囊、紧跟模型右侧的非默认权限提示（`⏵⏵ YOLO` / `⏵ Full Access` / `⏵ Auto-approve` / `Read Only`，默认安全态静默隐藏）、工作区目录名与无锁 Git 紧凑状态（`codex-hud git:(main +!?$ ↑1)`，含 `=+!->?$` 脏/stash 标与 `↑↓`）、会话已持续耗时（`◷ 15m` / `◷ 10h 35m`）、模型解码速度（`52.4 token/s`）、上轮首字延迟（`TTFT 2.5s`）、单轮缓存命中率（`Cache 98%` 及骤降 `!` 告警）与状态徽章（`[! Approval]`、`[cmp:N]`、`[! Cache -Npp]`）
+- **身份与遥测（`identity`）** — 带推理档位图标（`◔ low` / `◑ medium` / `◕ high` / `● xhigh` / `✦ max`）与 `Fast` 标识的模型胶囊、紧跟模型右侧的非默认权限提示（`⏵⏵ YOLO` / `⏵ Full Access` / `⏵ Auto-approve` / `Read Only`，默认安全态静默隐藏）、工作区目录名与无锁 Git 紧凑状态（`codex-hud git:(main +!?$ ↑1) +503 -149`，含 `=+!->?$` 脏/stash 标与 `↑↓`。宽布局显示已跟踪文本的暂存和未暂存改动行数）、会话已持续耗时（`◷ 15m` / `◷ 10h 35m`）、模型解码速度（`52.4 token/s`）、上轮首字延迟（`TTFT 2.5s`）、单轮缓存命中率（`Cache 98%` 及骤降 `!` 告警）与状态徽章（`[! Approval]`、`[cmp:N]`、`[! Cache -Npp]`）
 - **用量（`usage`）** — 随占用变色的 10 格上下文进度条（`Context ███░░░░░░░ 34% (162k/475k)`）、5h/7d 剩余配额倒计时与超速耗尽预测（`5h: 76% left (3h15m) | 7d: 42% left (4d7h · ~0% 1d23h)`，已过期显示 `(reset)`，满额 `100%` 自动省略括号）及宿主上报的会话费用（支持离线美元/人民币换算）
 - **活动摘要（`activity`）** — 合并在第 3 行展示本会话实际激活的 Skills（含显式 `$skill` 与成功执行的 `rtk read`/shell 读 `SKILL.md`）、已成功挂载及调用中的外部 MCP（过滤 `codex_apps`/`codex_tui`/`codex_hud`/`node_repl`/`cua_repl` 内置命名空间）与子代理，统一左置状态图标（`◐` 运行中 / `✗` 失败 / `✓` 已加载/完成）并按实时关注权重排序（`运行+失败 -> 运行中 -> 失败 -> Skills -> MCPs -> Agents`），受 `maxItemsPerLine` 控制；底层内置工具明细保留在伴随 `tools` 行、关闭 `activity` 的独立预设（如 `agents`）以及 `watch` / `-p` / Markdown 中查看
 - **明细行（`tools`、`skills`、`mcps`、`agents`）** — 伴随 ANSI 模式下按宽度紧凑排布具体工具目标、显式（`$`）/隐式（`~`）/已加载 Skills、已挂载（`○`）与已调用（`◐`/`✓`/`✗`）MCP 以及子代理状态，溢出自动折叠为可点击 OSC 8 `+N more`

@@ -1,19 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="322" viewBox="0 0 960 322" role="img" aria-label="codex-hud terminal preview">
-  <rect width="960" height="322" rx="12" fill="#0f172a" stroke="#1e293b" stroke-width="1.5"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="344" viewBox="0 0 960 344" role="img" aria-label="codex-hud terminal preview">
+  <rect width="960" height="344" rx="12" fill="#0f172a" stroke="#1e293b" stroke-width="1.5"/>
   <circle cx="24" cy="22" r="5.5" fill="#f87171"/>
   <circle cx="42" cy="22" r="5.5" fill="#facc15"/>
   <circle cx="60" cy="22" r="5.5" fill="#4ade80"/>
   <text x="480" y="26" text-anchor="middle" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">codex-hud — Native MCP Statusline &amp; Companion HUD</text>
   <line x1="0" y1="40" x2="960" y2="40" stroke="#1e293b" stroke-width="1"/>
   <text x="24" y="78" fill="#38bdf8" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.5" xml:space="preserve">$ codex-hud preview --preset full</text>
-  <text x="24" y="100" fill="#38bdf8" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.5" xml:space="preserve">[gpt-5.3-codex ◕ high · Fast] │ codex-hud git:(main +!?$ ↑1) │ ◷ 15m │ 52.4 token/s · TTFT 2.5s · Cache 98% │ [cmp:1]</text>
-  <text x="24" y="122" fill="#4ade80" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.5" xml:space="preserve">Context ███░░░░░░░ 34% (162k/475k) │ 5h: 76% left (3h15m) | 7d: 42% left (4d7h · ~0% 1d23h) │ cost $0.42</text>
-  <text x="24" y="144" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.5" xml:space="preserve">◐ MCPs (3) │ ◐ Agents (1/2) │ ✓ Skills (2)</text>
-  <text x="24" y="166" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.5" xml:space="preserve">◐ exec(pnpm verify) | ✓ apply_patch(src/domain/quota.ts) 300ms | ✓ exec(src/render/ansi.ts) 800ms</text>
-  <text x="24" y="188" fill="#86efac" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.5" xml:space="preserve">Skills (4): $codebase-design ×2, $tdd, codex-hud, security-and-hardening</text>
-  <text x="24" y="210" fill="#c084fc" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.5" xml:space="preserve">MCPs (3): ◐ context7:query-docs | ✓ github:get_pr | ○ sqlite</text>
-  <text x="24" y="232" fill="#93c5fd" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.5" xml:space="preserve">Agents: ◐ security_audit:reviewer (gpt-5.3-codex) | ✓ test_runner:verifier (gpt-5.3-codex)</text>
-  <text x="24" y="254" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.5" xml:space="preserve"></text>
-  <text x="24" y="276" fill="#38bdf8" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.5" xml:space="preserve">$ codex-hud tmux --preset supplement</text>
-  <text x="24" y="298" fill="#fbbf24" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.5" xml:space="preserve">codex-hud git:(main +!?$ ↑1) │ ◷ 15m │ 52.4 token/s · TTFT 2.5s · Cache 98% │ [cmp:1] │ 5h: 76% left (3h15m) | 7d: 42% left (4d7h · ~0% 1d23h) │ ◐ MCPs (3) │ ◐ Agents (1/2) │ ✓ Skills (2)</text>
+  <text x="24" y="100" fill="#38bdf8" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.5" xml:space="preserve">[gpt-5.3-codex ◕ high · Fast] │ codex-hud git:(main +!?$ ↑1) +503 -149 │ ◷ 15m</text>
+  <text x="24" y="122" fill="#fbbf24" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.5" xml:space="preserve">52.4 token/s · TTFT 2.5s · Cache 98% │ [cmp:1]</text>
+  <text x="24" y="144" fill="#4ade80" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.5" xml:space="preserve">Context ███░░░░░░░ 34% (162k/475k) │ 5h: 76% left (3h15m) | 7d: 42% left (4d7h · ~0% 1d23h) │ cost $0.42</text>
+  <text x="24" y="166" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.5" xml:space="preserve">◐ MCPs (3) │ ◐ Agents (1/2) │ ✓ Skills (2)</text>
+  <text x="24" y="188" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.5" xml:space="preserve">◐ exec(pnpm verify) | ✓ apply_patch(src/domain/quota.ts) 300ms | ✓ exec(src/render/ansi.ts) 800ms</text>
+  <text x="24" y="210" fill="#86efac" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.5" xml:space="preserve">Skills (4): $codebase-design ×2, $tdd, codex-hud, security-and-hardening</text>
+  <text x="24" y="232" fill="#c084fc" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.5" xml:space="preserve">MCPs (3): ◐ context7:query-docs | ✓ github:get_pr | ○ sqlite</text>
+  <text x="24" y="254" fill="#93c5fd" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.5" xml:space="preserve">Agents: ◐ security_audit:reviewer (gpt-5.3-codex) | ✓ test_runner:verifier (gpt-5.3-codex)</text>
+  <text x="24" y="276" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.5" xml:space="preserve"></text>
+  <text x="24" y="298" fill="#38bdf8" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.5" xml:space="preserve">$ codex-hud tmux --preset supplement</text>
+  <text x="24" y="320" fill="#fbbf24" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.5" xml:space="preserve">codex-hud git:(main +!?$ ↑1) +503 -149 │ ◷ 15m │ 52.4 token/s · TTFT 2.5s · Cache 98% │ [cmp:1] │ 5h: 76% left (3h15m) | 7d: 42% left (4d7h · ~0% 1d23h) │ ◐ MCPs (3) │ ◐ Agents (1/2) │ ✓ Skills (2)</text>
 </svg>

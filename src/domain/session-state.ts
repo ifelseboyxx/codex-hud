@@ -65,6 +65,8 @@ export interface RawGitState {
   readonly stash: number;
   readonly ahead: number;
   readonly behind: number;
+  readonly diffAdded?: number;
+  readonly diffDeleted?: number;
 }
 
 export interface RawToolEvent {

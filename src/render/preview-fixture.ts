@@ -84,6 +84,8 @@ export function createPreviewSessionState(): SessionState {
       stash: 1,
       ahead: 1,
       behind: 0,
+      diffAdded: 503,
+      diffDeleted: 149,
     },
     tools: [
       {

@@ -105,7 +105,7 @@ export function renderMarkdownSnapshot(
     pushBoth(`- **Permissions**: ${formatMdCodeSpan(vm.permissions.label)}${detailSuffix}`);
   }
   if (hasIdentity && segs.has('git')) {
-    const loc = formatLocationPlain(vm.cwdBasename, vm.git);
+    const loc = formatLocationPlain(vm);
     if (loc.length > 0) pushBoth(`- **Git**: ${formatMdCodeSpan(loc)}`);
   }
   if (hasIdentity && segs.has('duration') && vm.elapsedSeconds !== null) {

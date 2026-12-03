@@ -72,7 +72,7 @@ export const INLINE_SEGMENTS: readonly InlineSegmentSpec[] = [
     id: 'git',
     label: 'Git',
     lineId: 'identity',
-    description: 'Workspace folder name, branch, compact dirty flags, and ahead/behind status',
+    description: 'Workspace folder, branch, dirty flags, ahead/behind status, and added/deleted lines',
   },
   { id: 'duration', label: 'Duration', lineId: 'identity', description: 'Elapsed session duration' },
   { id: 'perf', label: 'Perf', lineId: 'identity', description: 'Decode token/s, last-turn TTFT, and Cache%' },

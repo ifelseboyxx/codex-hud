@@ -7,6 +7,7 @@
 1. **Zero Credential Contact & Zero Network**:
    - `src/` is statically fenced (`AST-01`, `AST-02`) against importing any network module (`node:http`, `node:http2`, `node:https`, `node:net`, `node:tls`, `node:dgram`, `node:dns`, `undici`), calling `fetch` or `WebSocket`, spawning OS keychain binaries (`security`, `secret-tool`, `cmdkey`), or referencing `auth.json`, `config.toml`, `shell_snapshots`, `.codex-global-state.json`, `OPENAI_API_KEY`, `CODEX_API_KEY`, `app-server-daemon`, `app-server-control`, `ipc.sock`, `thread_history_*`, or `logs_*`.
    - Runtime `dependencies` and `optionalDependencies` are strictly empty (`PKG-01`).
+   - Git working-tree comparisons run with a private Git directory and allowlisted settings. The source repository is queried for branch metadata against an empty worktree.
 2. **Strictly Read-Only `Codex Home` Hot Path**:
    - All owned config, caches, hook markers, locks, and OSC 8 Markdown snapshots live outside `~/.codex/` inside private **Hud Home** (`0o700` directories / `0o600` files).
    - Optional reads of `state_<N>.sqlite` (`<= 32 MiB`) run solely through `src/platform/sqlite-readonly.ts` (`AST-04`) using isolated `0o700` temporary copies for active WAL or DELETE `-journal` sidecars so `~/.codex/` never receives `-shm`/`-wal` side effects.

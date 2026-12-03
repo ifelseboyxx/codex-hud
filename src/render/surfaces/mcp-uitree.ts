@@ -13,6 +13,7 @@ import { MAX_PLAIN_SUMMARY_INLINE_ITEMS } from '../lines/activity.ts';
 import {
   BAD_TTFT_MS,
   FAST_TPS_THRESHOLD,
+  formatGitDiffParts,
   GOOD_CACHE_PCT,
   GOOD_TTFT_MS,
   resolveEffortTierGlyph,
@@ -119,6 +120,9 @@ function buildLocationNode(vm: SnapshotViewModel): UiTreeNode | null {
       children.push(createUiTextNode('*', { color: 'yellow' }));
     }
     children.push(createUiTextNode(')', { color: 'cyan' }));
+    for (const { text, color } of formatGitDiffParts(vm)) {
+      children.push(createUiTextNode(` ${text}`, { color }));
+    }
   }
   if (children.length === 0) return null;
   return { type: 'text', children };

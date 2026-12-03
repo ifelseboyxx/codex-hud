@@ -42,7 +42,7 @@ export function renderTmuxBar(vm: SnapshotViewModel): string {
       parts.push(tmuxStyle(tmuxSeverityStyle(vm.permissions.severity), vm.permissions.label, colored));
     }
     if (segs.has('git')) {
-      const loc = formatLocationPlain(vm.cwdBasename, vm.git);
+      const loc = formatLocationPlain(vm);
       if (loc.length > 0) {
         const style = vm.git !== null ? (vm.git.dirty ? 'fg=yellow' : 'fg=green') : 'fg=blue,bold';
         parts.push(tmuxStyle(style, loc, colored));
