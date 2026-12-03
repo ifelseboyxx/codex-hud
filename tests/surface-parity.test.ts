@@ -35,7 +35,7 @@ void describe('PARITY-01: all 5 surfaces render identical numeric metrics and ag
 
     const requiredNeedles = [
       '[gpt-5.3-codex ◕ high · Fast]',
-      'codex-hud git:(main +!?$ ↑1) +503 -149',
+      'codex-hud git:(main ↑1) 6f +503 -149',
       '◷ 15m',
       '52.4 token/s',
       '2.5s',
@@ -64,7 +64,7 @@ void describe('PARITY-01: all 5 surfaces render identical numeric metrics and ag
         normalized,
         [
           '[gpt-5.3-codex ◕ high · Fast]',
-          'codex-hud git:(main +!?$ ↑1) +503 -149',
+          'codex-hud git:(main ↑1) 6f +503 -149',
           '◷ 15m',
           '52.4 token/s',
           '2.5s',
@@ -90,7 +90,7 @@ void describe('PARITY-01: all 5 surfaces render identical numeric metrics and ag
       wideSingleText,
       [
         '[gpt-5.3-codex ◕ high · Fast]',
-        'codex-hud git:(main +!?$ ↑1) +503 -149',
+        'codex-hud git:(main ↑1) 6f +503 -149',
         '◷ 15m',
         '52.4 token/s',
         'Context ███░░░░░░░ 34%',
@@ -106,13 +106,13 @@ void describe('PARITY-01: all 5 surfaces render identical numeric metrics and ag
     assert.equal(s5Later.contentDigest, s5.contentDigest);
   });
 
-  void it('omits Git line counts in narrow layouts across all five surfaces', () => {
+  void it('omits Git line counts in narrow layouts while keeping changed file count across all five surfaces', () => {
     const eff = resolveEffectiveConfig(createDefaultHudConfig('full'), {
       termWidth: 75,
       detectedColorMode: 'none',
     });
     for (const [label, output] of renderFiveSurfaces(createPreviewSessionState(), eff)) {
-      assert.ok(output.includes('git:(main'), `${label}: missing Git segment`);
+      assert.ok(output.includes('git:(main) 6f'), `${label}: missing narrow Git file count in:\n${output}`);
       assert.doesNotMatch(output, /\+503|-149/, label);
     }
   });
@@ -122,11 +122,11 @@ void describe('PARITY-01: all 5 surfaces render identical numeric metrics and ag
     assert.ok(state.git);
     const longBranch = { ...state, git: { ...state.git, branch: 'feature/full-branch-name' } };
     const eff = resolveEffectiveConfig(createDefaultHudConfig('full'), {
-      termWidth: 90,
+      termWidth: 88,
       detectedColorMode: 'none',
     });
     const output = renderAnsiBar(buildSnapshotViewModel(longBranch, eff, PREVIEW_FIXTURE_NOW_MS));
-    assert.ok(output.includes('git:(feature/full-branch-name +!?$ ↑1)'));
+    assert.ok(output.includes('git:(feature/full-branch-name ↑1) 6f'));
     assert.doesNotMatch(output, /\+50|-1…/);
   });
 
@@ -205,7 +205,7 @@ void describe('PARITY-01: all 5 surfaces render identical numeric metrics and ag
       assertInOrder(
         output,
         [
-          'codex-hud git:(main +!?$ ↑1) +503 -149',
+          'codex-hud git:(main ↑1) 6f +503 -149',
           '◷ 15m',
           '52.4 token/s',
           'TTFT 2.5s',

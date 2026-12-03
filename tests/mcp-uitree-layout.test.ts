@@ -128,7 +128,7 @@ void describe('MCP UiTree multi-line layout, attention priority, and cap boundar
 
     const eff = resolveEffectiveConfig(createDefaultHudConfig('full'));
     const expectedLines = [
-      '[GPT-6.2-Sol ● xhigh] │ enterprise-certification git:(lx/realname_master !? ↑7) │ ◷ 8m │ 55.6 token/s · Cache 99%',
+      '[GPT-6.2-Sol ● xhigh] │ enterprise-certification git:(lx/realname_master ↑7) 2f │ ◷ 8m │ 55.6 token/s · Cache 99%',
       'Context ███░░░░░░░ 29% (139k/475k) │ 5h: 68% left (1h37m) | 7d: 84% left (5d14h)',
       '◐ Agents (1/2): ◐ standards, ✓ spec │ ✓ Skills (1): code-review │ ✓ MCPs (2): figma, showdoc',
     ];

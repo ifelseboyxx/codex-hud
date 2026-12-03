@@ -183,9 +183,10 @@ void describe('domain core algorithms', () => {
     );
     assert.equal(vm.cwdBasename, 'codex-hud');
     assert.equal(vm.elapsedSeconds, 125);
-    assert.equal(vm.git?.flags, '+!?$');
+    assert.equal(vm.git?.changedFiles, 3);
+    assert.equal(vm.git?.flags, '');
     assert.equal(vm.git?.aheadBehind, '↑2↓1');
-    assert.equal(vm.git?.summary, 'fix/test +!?$ ↑2↓1');
+    assert.equal(vm.git?.summary, 'fix/test ↑2↓1');
   });
 
   void it('detects single-request cache anomalies while suppressing compaction and cumulative fallback', () => {

@@ -75,6 +75,7 @@ export function createPreviewSessionState(): SessionState {
       branch: 'main',
       detached: false,
       dirty: true,
+      changedFiles: 6,
       staged: 2,
       unstaged: 3,
       untracked: 1,

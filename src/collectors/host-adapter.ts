@@ -23,6 +23,7 @@ export interface CollectSessionOptions {
   readonly requiredCollectors?: ReadonlySet<CollectorId>;
   readonly enableRolloutCache?: boolean;
   readonly includeSqliteFallback?: boolean;
+  readonly signal?: AbortSignal;
 }
 
 export interface TelemetrySource {
@@ -201,10 +202,12 @@ export function createPassiveRolloutAdapter(): TelemetrySource {
     },
     async collectAsync(ctx: RuntimeContext, options: CollectSessionOptions = {}): Promise<SessionState> {
       await yieldEventLoopTurn();
+      if (options.signal?.aborted) return createEmptySessionState('passive');
       const built = buildPassiveSessionState(ctx, options, null, true);
-      if (!built.needsGit || built.gitCwd === null) return built.state;
+      if (!built.needsGit || built.gitCwd === null || options.signal?.aborted) return built.state;
       await yieldEventLoopTurn();
-      const git = await collectGitStateAsync(built.gitCwd, ctx);
+      if (options.signal?.aborted) return built.state;
+      const git = await collectGitStateAsync(built.gitCwd, ctx, options.signal);
       return { ...built.state, git };
     },
   };

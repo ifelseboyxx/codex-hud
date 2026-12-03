@@ -25,6 +25,14 @@ function isSameOrDescendantByFileId(parentDir: string, targetPath: string): bool
   }
 }
 
+export function realpathStrictSync(targetPath: string): string | null {
+  try {
+    return realpathSync(targetPath);
+  } catch {
+    return null;
+  }
+}
+
 export function realpathExistingPrefixSync(targetPath: string): string {
   const resolved = path.resolve(targetPath);
   const tail: string[] = [];

@@ -38,7 +38,7 @@ Codex CLI's built-in `[tui] status_line` wraps cleanly, but omits workspace + Gi
 In native Codex CLI (`S1`, `full` preset — compact 2–3 semantic rows on both `0.171–0.173` and `>= 0.174.0`, fitting within Codex's typical 3-row footer cap without pushing skills/MCPs onto a clipped 4th row; host height/width limits still apply on very small terminals), identity & performance sit up front, followed by the 10-cell Context bar + 5h/7d quota countdown/ETA, and row 3 highlighting active skills, mounted/active external MCP servers (excluding Codex built-in pseudo-MCPs), and subagents (collapsing cleanly to 2 rows when idle):
 
 ```text
-[gpt-5.3-codex ◕ high · Fast] │ codex-hud git:(main +!?$ ↑1) +503 -149 │ ◷ 15m │ 52.4 token/s · TTFT 2.5s · Cache 98% │ [cmp:1]
+[gpt-5.3-codex ◕ high · Fast] │ codex-hud git:(main ↑1) 6f +503 -149 │ ◷ 15m │ 52.4 token/s · TTFT 2.5s · Cache 98% │ [cmp:1]
 Context ███░░░░░░░ 34% (162k/475k) │ 5h: 76% left (3h15m) | 7d: 42% left (4d7h · ~0% 1d23h) │ cost $0.42
 ◐ MCPs (3): ◐ context7, github, sqlite │ ◐ Agents (1/2): ◐ security_audit, ✓ test_runner │ ✓ Skills (2): codebase-design ×2, tdd
 ```
@@ -46,7 +46,7 @@ Context ███░░░░░░░ 34% (162k/475k) │ 5h: 76% left (3h15m) 
 In companion ANSI mode (`codex-hud bar --preset full`), per-item detail lines expand cleanly underneath:
 
 ```text
-[gpt-5.3-codex ◕ high · Fast] │ codex-hud git:(main +!?$ ↑1) +503 -149 │ ◷ 15m │ 52.4 token/s · TTFT 2.5s · Cache 98% │ [cmp:1]
+[gpt-5.3-codex ◕ high · Fast] │ codex-hud git:(main ↑1) 6f +503 -149 │ ◷ 15m │ 52.4 token/s · TTFT 2.5s · Cache 98% │ [cmp:1]
 Context ███░░░░░░░ 34% (162k/475k) │ 5h: 76% left (3h15m) | 7d: 42% left (4d7h · ~0% 1d23h) │ cost $0.42
 ◐ MCPs (3) │ ◐ Agents (1/2) │ ✓ Skills (2)
 ◐ exec(pnpm verify) | ✓ apply_patch(src/domain/quota.ts) 300ms | ✓ exec(src/render/ansi.ts) 800ms
@@ -55,7 +55,7 @@ MCPs (3): ◐ context7:query-docs | ✓ github:get_pr | ○ sqlite
 Agents: ◐ security_audit:reviewer (gpt-5.3-codex) | ✓ test_runner:verifier (gpt-5.3-codex)
 ```
 
-- **Identity & Telemetry (`identity`)** — bracketed model capsule with effort-tier glyph (`◔ low` / `◑ medium` / `◕ high` / `● xhigh` / `✦ max`) and `Fast` tier, front-loaded non-default permissions indicator (`⏵⏵ YOLO` / `⏵ Full Access` / `⏵ Auto-approve` / `Read Only`, silent in default safe mode), workspace folder + non-locking Git status (`codex-hud git:(main +!?$ ↑1) +503 -149` with compact `=+!->?$` and `↑↓` flags and, in wide layouts, added and deleted lines from staged and unstaged tracked text changes), elapsed session duration (`◷ 15m`, `◷ 10h 35m`), decode speed (`52.4 token/s`), last-turn `TTFT`, single-request `Cache%` (with `!` anomaly alert), and alert badges (`[! Approval]`, `[cmp:N]`, `[! Cache -Npp]`)
+- **Identity & Telemetry (`identity`)** — bracketed model capsule with effort-tier glyph (`◔ low` / `◑ medium` / `◕ high` / `● xhigh` / `✦ max`) and `Fast` tier, front-loaded non-default permissions indicator (`⏵⏵ YOLO` / `⏵ Full Access` / `⏵ Auto-approve` / `Read Only`, silent in default safe mode), workspace folder + non-locking Git status (`codex-hud git:(main ↑1) 6f +503 -149` with conflict `=N` when present, upstream `↑↓`, deduplicated changed file count `Nf`, and in wide layouts `+N -M` line counts including bounded untracked text files; degrades to `git:(branch) Nf` in narrow layouts), elapsed session duration (`◷ 15m`, `◷ 10h 35m`), decode speed (`52.4 token/s`), last-turn `TTFT`, single-request `Cache%` (with `!` anomaly alert), and alert badges (`[! Approval]`, `[cmp:N]`, `[! Cache -Npp]`)
 - **Usage (`usage`)** — color-coded 10-cell `Context █░░░░░░░░░ 34% (162k/475k)` budget bar, `5h` and `7d` remaining quotas with reset countdown and depletion pace ETA (`5h: 76% left (3h15m) | 7d: 42% left (4d7h · ~0% 1d23h)`, `(reset)` when expired, omitting parentheses at `100%`), and host-reported session cost (with offline USD/CNY conversion)
 - **Activity Summary (`activity`)** — single-row extension summary on row 3 (`✓ Skills (2)`, `◐ MCPs (3)`, `◐ Agents (1/2)`) with left-aligned status icons (`◐` running, `✗` failed, `✓` loaded/completed) ordered by live attention weight (`running+failed -> running -> failed -> Skills -> MCPs -> Agents`) and bounded by `maxItemsPerLine`. Shows session-invoked skills (explicit `$skill` and successful `SKILL.md` reads including `rtk read`) and mounted/active external MCP servers (filtering Codex built-in namespaces `codex_apps`/`codex_tui`/`codex_hud`/`node_repl`/`cua_repl`); built-in tool call logs remain available in companion `tools`, `agents` preset (native/tmux when `activity` is omitted), `watch`, `-p`, and Markdown snapshots
 - **Detail Lines (`tools`, `skills`, `mcps`, `agents`)** — width-packed per-target tool calls, explicit (`$`) / implicit (`~`) / loaded skills, mounted (`○`) and active (`◐`/`✓`/`✗`) MCP calls, and subagent states with clickable OSC 8 `+N more` links in companion ANSI views

@@ -26,12 +26,146 @@ export interface StdioRpcServerHandle {
   readonly closed: Promise<void>;
 }
 
-function writeRpcFrame(stdout: WritableTerminalStream, response: JsonRpcResponse): void {
-  try {
-    stdout.write(`${JSON.stringify(response)}\n`);
-  } catch {
-    // Ignore EPIPE on abrupt host shutdown.
+interface EventedWritableStream extends WritableTerminalStream {
+  on?(event: string, listener: (...args: unknown[]) => void): unknown;
+  off?(event: string, listener: (...args: unknown[]) => void): unknown;
+  /** Duck-type check for Node Writable streams whose `write(chunk, cb)` invokes callbacks. */
+  end?: unknown;
+  readonly destroyed?: boolean;
+  readonly writableEnded?: boolean;
+  write(chunk: string, callback?: (err?: Error | null) => void): boolean;
+}
+
+interface InspectableReadableStream extends NodeJS.ReadableStream {
+  unref?(): unknown;
+  readonly readableEnded?: boolean;
+  readonly destroyed?: boolean;
+}
+
+interface SafeFrameWriter {
+  readonly write: (response: JsonRpcResponse) => void;
+  readonly onServerClosed: () => void;
+}
+
+function createSafeFrameWriter(stdout: WritableTerminalStream, onBroken: () => void): SafeFrameWriter {
+  const stream = stdout as EventedWritableStream;
+  const hasEvents = typeof stream.on === 'function' && typeof stream.off === 'function';
+  const supportsWriteCallback = hasEvents && typeof stream.end === 'function';
+  let serverClosed = false;
+  let broken = false;
+  let errorDetached = !hasEvents;
+  let pendingWrites = 0;
+  let pendingErrorEmit = false;
+  let detachTimer: ReturnType<typeof setImmediate> | null = null;
+
+  const cancelDetachTimer = (): void => {
+    if (detachTimer !== null) {
+      clearImmediate(detachTimer);
+      detachTimer = null;
+    }
+  };
+
+  const detachErrorNow = (): void => {
+    if (errorDetached) return;
+    errorDetached = true;
+    cancelDetachTimer();
+    stream.off?.('error', onError);
+  };
+
+  const detachErrorIfDrained = (): void => {
+    if (serverClosed && !errorDetached && pendingWrites === 0 && !pendingErrorEmit) {
+      detachErrorNow();
+    }
+  };
+
+  const scheduleErrorDetach = (): void => {
+    if (!hasEvents || errorDetached || detachTimer !== null) return;
+    detachTimer = setImmediate(() => {
+      detachTimer = null;
+      pendingErrorEmit = false;
+      detachErrorIfDrained();
+    });
+    if (typeof detachTimer.unref === 'function') detachTimer.unref();
+  };
+
+  function onError(): void {
+    broken = true;
+    if (pendingWrites === 0) {
+      pendingErrorEmit = false;
+      cancelDetachTimer();
+    }
+    onBroken();
+    detachErrorIfDrained();
   }
+
+  function onClose(): void {
+    // In Node streams, 'error' always precedes 'close', so no further 'error' can follow.
+    broken = true;
+    pendingWrites = 0;
+    pendingErrorEmit = false;
+    stream.off?.('close', onClose);
+    detachErrorNow();
+    onBroken();
+  }
+
+  if (hasEvents) {
+    stream.on?.('error', onError);
+    stream.on?.('close', onClose);
+  }
+
+  return {
+    write(response: JsonRpcResponse): void {
+      if (broken || stream.destroyed === true || stream.writableEnded === true) {
+        broken = true;
+        if (hasEvents && stream.destroyed === true) {
+          pendingErrorEmit = true;
+          scheduleErrorDetach();
+        }
+        onBroken();
+        return;
+      }
+      const payload = `${JSON.stringify(response)}\n`;
+      let tracked = false;
+      try {
+        if (supportsWriteCallback) {
+          pendingWrites += 1;
+          tracked = true;
+          stream.write(payload, (err) => {
+            pendingWrites = Math.max(0, pendingWrites - 1);
+            if (err) {
+              broken = true;
+              // Node invokes write callbacks before emitErrorCloseNT emits 'error' on nextTick.
+              pendingErrorEmit = true;
+              onBroken();
+              scheduleErrorDetach();
+              return;
+            }
+            detachErrorIfDrained();
+          });
+        } else {
+          if (hasEvents) pendingErrorEmit = true;
+          stream.write(payload);
+          if (hasEvents) scheduleErrorDetach();
+        }
+      } catch {
+        if (tracked) pendingWrites = Math.max(0, pendingWrites - 1);
+        broken = true;
+        onBroken();
+      }
+    },
+    onServerClosed(): void {
+      serverClosed = true;
+      if (hasEvents) {
+        stream.off?.('close', onClose);
+        if (stream.destroyed === true && !broken) {
+          pendingErrorEmit = true;
+          scheduleErrorDetach();
+          return;
+        }
+        detachErrorIfDrained();
+      }
+    },
+  };
 }
 
 function parseRpcLine(line: string): JsonRpcRequest | { readonly parseError: true } | null {
@@ -67,6 +201,7 @@ export function startStdioRpcServer(options: {
   readonly onClose?: () => void;
 }): StdioRpcServerHandle {
   const { stdin, stdout, handleRequest, onClose } = options;
+  const stdinStream = stdin as InspectableReadableStream;
   const decoder = new StringDecoder('utf8');
   let buffer = '';
   let oversizedLine = false;
@@ -77,11 +212,13 @@ export function startStdioRpcServer(options: {
     resolveClosed = resolve;
   });
 
+  const writer = createSafeFrameWriter(stdout, () => close());
+
   const dispatchLine = (line: string): void => {
     const parsed = parseRpcLine(line);
     if (parsed === null) return;
     if ('parseError' in parsed) {
-      writeRpcFrame(stdout, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } });
+      writer.write({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } });
       return;
     }
     if (parsed.id === undefined) {
@@ -92,7 +229,7 @@ export function startStdioRpcServer(options: {
       const result = handleRequest(parsed.method, parsed.params ?? {}, parsed.id);
       if (isPlainObject(result) && '__rpcError' in result && isPlainObject(result.__rpcError)) {
         const errObj = result.__rpcError;
-        writeRpcFrame(stdout, {
+        writer.write({
           jsonrpc: '2.0',
           id: parsed.id,
           error: {
@@ -102,9 +239,9 @@ export function startStdioRpcServer(options: {
         });
         return;
       }
-      writeRpcFrame(stdout, { jsonrpc: '2.0', id: parsed.id, result });
+      writer.write({ jsonrpc: '2.0', id: parsed.id, result });
     } catch (err) {
-      writeRpcFrame(stdout, {
+      writer.write({
         jsonrpc: '2.0',
         id: parsed.id,
         error: {
@@ -120,6 +257,7 @@ export function startStdioRpcServer(options: {
     const text = typeof chunk === 'string' ? chunk : decoder.write(chunk);
     let cursor = 0;
     while (cursor < text.length) {
+      if (stopped) return;
       const nlIdx = text.indexOf('\n', cursor);
       if (nlIdx === -1) {
         const tail = text.slice(cursor);
@@ -138,7 +276,7 @@ export function startStdioRpcServer(options: {
       if (oversizedLine) {
         oversizedLine = false;
         buffer = '';
-        writeRpcFrame(stdout, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Frame exceeds limit' } });
+        writer.write({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Frame exceeds limit' } });
         continue;
       }
       const fullLine = buffer.length > 0 ? `${buffer}${segment}` : segment;
@@ -147,30 +285,44 @@ export function startStdioRpcServer(options: {
     }
   };
 
-  const close = (): void => {
+  function close(): void {
     if (stopped) return;
     stopped = true;
     stdin.off('data', onData);
     stdin.off('end', onEnd);
-    stdin.off('close', onEnd);
-    stdin.off('error', onEnd);
+    stdin.off('close', onStdinAbort);
+    stdin.off('error', onStdinAbort);
+    writer.onServerClosed();
+    // Undo `resume()` so an open host pipe no longer keeps the process alive.
+    if (typeof stdin.pause === 'function') stdin.pause();
+    if (typeof stdinStream.unref === 'function') stdinStream.unref();
     onClose?.();
     resolveClosed();
-  };
+  }
 
-  const onEnd = (): void => {
+  function onEnd(): void {
     if (!stopped && !oversizedLine) {
       const rem = buffer + decoder.end();
       buffer = '';
       if (rem.trim().length > 0) dispatchLine(rem);
     }
     close();
-  };
+  }
+
+  function onStdinAbort(): void {
+    buffer = '';
+    close();
+  }
+
+  if (stdinStream.readableEnded === true || stdinStream.destroyed === true) {
+    close();
+    return { close, closed };
+  }
 
   stdin.on('data', onData);
   stdin.on('end', onEnd);
-  stdin.on('close', onEnd);
-  stdin.on('error', onEnd);
+  stdin.on('close', onStdinAbort);
+  stdin.on('error', onStdinAbort);
   if (typeof stdin.resume === 'function') stdin.resume();
 
   return { close, closed };

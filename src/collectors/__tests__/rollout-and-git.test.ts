@@ -170,6 +170,7 @@ void describe('collectors: rollout incremental parser and git porcelain v2', () 
       branch: 'main',
       detached: false,
       dirty: true,
+      changedFiles: 6,
       staged: 2,
       unstaged: 2,
       untracked: 1,

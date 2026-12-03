@@ -57,7 +57,7 @@ void describe('PARITY-PERMISSIONS: front-loaded permission indicator across all 
     assert.ok(v2Json.includes('{"type":"badge","props":{"color":"danger"},"children":["⏵⏵ YOLO"]}'), v2Json);
 
     for (const [label, output] of renderFiveSurfaces(yoloState, eff)) {
-      assertInOrder(output, ['[gpt-5.3-codex ◕ high · Fast]', '⏵⏵ YOLO', 'codex-hud git:(main +!?$ ↑1)'], label);
+      assertInOrder(output, ['[gpt-5.3-codex ◕ high · Fast]', '⏵⏵ YOLO', 'codex-hud git:(main ↑1) 6f'], label);
     }
 
     assert.ok(renderTmuxBar(yoloVmV1).includes('#[fg=red,bold]⏵⏵ YOLO#[default]'));
@@ -133,7 +133,7 @@ void describe('PARITY-PERMISSIONS: front-loaded permission indicator across all 
       for (const [label, output] of renderFiveSurfaces(state, eff)) {
         assertInOrder(
           output,
-          ['[gpt-5.3-codex ◕ high · Fast]', tc.expectedLabel, 'codex-hud git:(main +!?$ ↑1)'],
+          ['[gpt-5.3-codex ◕ high · Fast]', tc.expectedLabel, 'codex-hud git:(main ↑1) 6f'],
           `${label} (${tc.expectedLabel})`,
         );
       }
@@ -151,7 +151,7 @@ void describe('PARITY-PERMISSIONS: front-loaded permission indicator across all 
       detectedColorMode: 'none',
     });
     for (const [label, output] of renderFiveSurfaces(yoloState, suppEff)) {
-      assertInOrder(output, ['⏵⏵ YOLO', 'codex-hud git:(main +!?$ ↑1)'], `supplement ${label}`);
+      assertInOrder(output, ['⏵⏵ YOLO', 'codex-hud git:(main ↑1) 6f'], `supplement ${label}`);
     }
   });
 

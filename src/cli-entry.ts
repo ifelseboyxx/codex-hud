@@ -12,7 +12,7 @@ import { runSnapshotCommand } from './cli/commands/snapshot.ts';
 import { runWatchCommand } from './cli/commands/watch.ts';
 import { runWireCommand } from './cli/commands/wire.ts';
 import { CODEX_HUD_VERSION, isSupportedNodeVersion, NODE_RANGE_LABEL } from './domain/guards.ts';
-import { createMcpStatuslineServer } from './mcp/statusline-server.ts';
+import { awaitMcpServerWithSignals, createMcpStatuslineServer } from './mcp/statusline-server.ts';
 import { isMainEntry } from './platform/main-entry.ts';
 import { createRuntimeContext, type RuntimeContext } from './platform/runtime-context.ts';
 
@@ -87,8 +87,8 @@ export async function runCli(
     case 'clean':
       return runCleanCommand(rest, ctx);
     case 'mcp-statusline': {
-      const server = createMcpStatuslineServer(ctx, { version: CODEX_HUD_VERSION });
-      await server.closed;
+      const server = createMcpStatuslineServer(ctx);
+      await awaitMcpServerWithSignals(server);
       return 0;
     }
     default:

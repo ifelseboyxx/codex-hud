@@ -29,6 +29,24 @@ export const STATUSLINE_RESOURCE_URI: string = 'ui://codex-hud/footer';
 const ENRICHMENT_REFRESH_INTERVAL_MS = 1500;
 const CONFIG_REFRESH_INTERVAL_MS = 5000;
 const MAX_FIRST_SEEN_THREADS = 64;
+const SIGNAL_EXIT_GRACE_MS = 250;
+
+/** Binds SIGINT/SIGTERM to graceful server shutdown, with an unreffed guard for stalled stdout pipes. */
+export function awaitMcpServerWithSignals(server: StdioRpcServerHandle): Promise<void> {
+  const onSig = (): void => {
+    server.close();
+    const forceExit = setTimeout(() => {
+      process.exit(0);
+    }, SIGNAL_EXIT_GRACE_MS);
+    if (typeof forceExit.unref === 'function') forceExit.unref();
+  };
+  process.once('SIGINT', onSig);
+  process.once('SIGTERM', onSig);
+  return server.closed.finally(() => {
+    process.off('SIGINT', onSig);
+    process.off('SIGTERM', onSig);
+  });
+}
 
 export interface McpStatuslineServerOptions {
   readonly adapter?: McpEnrichedTelemetryAdapter;
@@ -54,6 +72,7 @@ export function createMcpStatuslineServer(
   let pendingTimer: ReturnType<typeof setTimeout> | null = null;
   let refreshInFlight = false;
   let isClosed = false;
+  const shutdownController = new AbortController();
   const firstSeenByThread = new Map<string, number>();
 
   const rememberThreadFirstSeen = (rawKey: string, nowMs: number): number => {
@@ -92,6 +111,7 @@ export function createMcpStatuslineServer(
             targetCwd: state.cwd ?? undefined,
             requiredCollectors: eff.requiredCollectors,
             includeSqliteFallback: false,
+            signal: shutdownController.signal,
           });
         } catch {
           // Background enrichment errors never disrupt statusline reads.
@@ -233,6 +253,7 @@ export function createMcpStatuslineServer(
     handleRequest: (method, params) => handleRpcMethod(method, params),
     onClose: () => {
       isClosed = true;
+      shutdownController.abort();
       if (pendingTimer !== null) {
         clearTimeout(pendingTimer);
         pendingTimer = null;

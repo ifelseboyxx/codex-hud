@@ -8,7 +8,7 @@ import { isSemverAtLeast, MIN_MCP_V2_SEMVER } from '../../domain/guards.ts';
 import type { ResolvedQuotaWindow } from '../../domain/quota.ts';
 import type { HudSeverity } from '../../domain/schema.ts';
 import { formatSessionElapsed, formatTpsText, formatTtftMs } from '../../domain/telemetry.ts';
-import type { ResolvedGitInfo, SnapshotViewModel } from '../../domain/view-model.ts';
+import type { SnapshotViewModel } from '../../domain/view-model.ts';
 import { MAX_PLAIN_SUMMARY_INLINE_ITEMS } from '../lines/activity.ts';
 import {
   BAD_TTFT_MS,
@@ -87,16 +87,6 @@ function buildModelNode(vm: SnapshotViewModel): UiTreeNode {
   return { type: 'text', children };
 }
 
-function appendGitFlagNodes(git: ResolvedGitInfo, children: UiTreeNode[]): void {
-  if (git.conflicted > 0) children.push(createUiTextNode('=', { color: 'red' }));
-  if (git.staged > 0) children.push(createUiTextNode('+', { color: 'green' }));
-  if (git.unstaged > 0) children.push(createUiTextNode('!', { color: 'yellow' }));
-  if (git.deleted > 0) children.push(createUiTextNode('-', { color: 'red' }));
-  if (git.renamed > 0) children.push(createUiTextNode('>', { color: 'cyan' }));
-  if (git.untracked > 0) children.push(createUiTextNode('?', { color: 'status-metadata' }));
-  if (git.stash > 0) children.push(createUiTextNode('$', { color: 'magenta' }));
-}
-
 function buildLocationNode(vm: SnapshotViewModel): UiTreeNode | null {
   const children: UiTreeNode[] = [];
   if (vm.cwdBasename !== null && vm.cwdBasename.length > 0) {
@@ -104,22 +94,29 @@ function buildLocationNode(vm: SnapshotViewModel): UiTreeNode | null {
   }
   if (vm.git !== null) {
     const prefix = vm.git.detached ? `@${vm.git.branch}` : vm.git.branch;
-    const hasDetails = vm.git.flags.length > 0 || vm.git.aheadBehind.length > 0;
+    const hasConflict = vm.git.conflicted > 0;
+    const showAb = !vm.config.isNarrow && vm.git.aheadBehind.length > 0;
+    const hasInner = hasConflict || showAb;
     children.push(createUiTextNode(children.length > 0 ? ' git:(' : 'git:(', { color: 'cyan' }));
-    children.push(createUiTextNode(hasDetails ? `${prefix} ` : prefix, { color: 'green' }));
-    if (hasDetails) {
-      appendGitFlagNodes(vm.git, children);
-      const abLead = vm.git.flags.length > 0 ? ' ' : '';
+    children.push(createUiTextNode(hasInner ? `${prefix} ` : prefix, { color: 'green' }));
+    if (hasConflict) {
+      children.push(createUiTextNode(`=${vm.git.conflicted}`, { color: 'red' }));
+    }
+    if (showAb) {
+      const abLead = hasConflict ? ' ' : '';
       if (vm.git.ahead > 0) {
         children.push(createUiTextNode(`${abLead}↑${vm.git.ahead}`, { color: 'cyan' }));
         if (vm.git.behind > 0) children.push(createUiTextNode(`↓${vm.git.behind}`, { color: 'magenta' }));
       } else if (vm.git.behind > 0) {
         children.push(createUiTextNode(`${abLead}↓${vm.git.behind}`, { color: 'magenta' }));
       }
-    } else if (vm.git.dirty) {
+    } else if (!hasConflict && vm.git.changedFiles === 0 && vm.git.dirty) {
       children.push(createUiTextNode('*', { color: 'yellow' }));
     }
     children.push(createUiTextNode(')', { color: 'cyan' }));
+    if (vm.git.changedFiles > 0) {
+      children.push(createUiTextNode(` ${vm.git.changedFiles}f`, { color: 'yellow' }));
+    }
     for (const { text, color } of formatGitDiffParts(vm)) {
       children.push(createUiTextNode(` ${text}`, { color }));
     }

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { it, type TestContext } from 'node:test';
 
+import { countBufferLines, countUntrackedLines, unquoteGitPath } from '../git-untracked.ts';
 import { collectGitState, collectGitStateAsync } from '../git.ts';
 
 const GIT_FIXTURE_TIMEOUT_MS = 1_000;
@@ -50,10 +51,67 @@ void it('counts net tracked text changes from HEAD in sync and async collection'
 
   const sync = collectGitState(cwd, ctx);
   const async = await collectGitStateAsync(subdir, ctx);
-  assert.equal(sync?.diffAdded, 2);
+  assert.equal(sync?.changedFiles, 3);
+  assert.equal(sync.diffAdded, 3);
   assert.equal(sync.diffDeleted, 1);
   assert.equal(sync.untracked, 1);
   assert.deepEqual(async, sync);
+});
+
+void it('counts untracked text lines across nested directories while skipping binary, oversized, and symlink files', async (test) => {
+  const { cwd, ctx, run } = createGitFixture(test);
+  writeFileSync(path.join(cwd, 'base.txt'), 'init\n');
+  run('add', '--', 'base.txt');
+  const base = run(
+    '-c',
+    'user.name=Git Fixture',
+    '-c',
+    'user.email=git@example.invalid',
+    'commit-tree',
+    run('write-tree'),
+    '-m',
+    'Baseline',
+  );
+  run('update-ref', 'HEAD', base);
+
+  const nested = path.join(cwd, 'newdir');
+  mkdirSync(nested);
+  writeFileSync(path.join(nested, 'a.ts'), 'one\ntwo\nthree\n');
+  writeFileSync(path.join(nested, '..env'), 'KEY=1\n');
+  writeFileSync(path.join(nested, 'b.ts'), 'four');
+  writeFileSync(path.join(nested, 'bin.dat'), Buffer.from([1, 0, 2, 10]));
+  writeFileSync(path.join(nested, 'huge.txt'), 'x\n'.repeat(200_000));
+  const outsideDir = mkdtempSync(path.join(os.tmpdir(), 'codex-hud-outside-'));
+  test.after(() => rmSync(outsideDir, { recursive: true, force: true }));
+  const outside = path.join(outsideDir, 'secret.txt');
+  writeFileSync(outside, 'secret1\nsecret2\n');
+  if (process.platform !== 'win32') {
+    symlinkSync(outside, path.join(nested, 'link.txt'));
+    symlinkSync(outsideDir, path.join(nested, 'dirlink'));
+  }
+
+  // Positive control: baseline valid untracked files are counted cleanly before testing escapes.
+  assert.equal(countUntrackedLines(cwd, ['newdir/a.ts', 'newdir/..env'], process.platform), 4);
+  const relOutside = path.relative(cwd, outside);
+  assert.equal(
+    countUntrackedLines(
+      cwd,
+      ['newdir/a.ts', 'newdir/..env', 'newdir/link.txt', 'newdir/dirlink/secret.txt', relOutside],
+      process.platform,
+    ),
+    4,
+  );
+
+  const state = await collectGitStateAsync(nested, ctx);
+  assert.equal(state?.dirty, true);
+  assert.equal(state?.changedFiles, process.platform === 'win32' ? 5 : 7);
+  assert.equal(state?.diffAdded, 5);
+  assert.equal(state?.diffDeleted, 0);
+  assert.equal(unquoteGitPath('"\\344\\270\\255\\346\\226\\207.txt"'), '中文.txt');
+  const nonBmp = String.fromCodePoint(0x20000);
+  assert.equal(unquoteGitPath(`"tab\\t${nonBmp}.txt"`), `tab\t${nonBmp}.txt`);
+  assert.equal(countBufferLines(Buffer.from('a\nb')), 2);
+  assert.equal(countBufferLines(Buffer.from([0x61, 0x00, 0x0a])), 0);
 });
 
 void it('counts staged additions and later edits on a branch before its first commit', async (test) => {

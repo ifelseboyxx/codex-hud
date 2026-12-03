@@ -36,6 +36,7 @@ export interface ResolvedGitInfo {
   readonly branch: string;
   readonly detached: boolean;
   readonly dirty: boolean;
+  readonly changedFiles: number;
   readonly staged: number;
   readonly unstaged: number;
   readonly untracked: number;
@@ -113,17 +114,12 @@ function resolveGitInfo(raw: SessionState['git']): ResolvedGitInfo | null {
   const behind = Math.max(0, Math.floor(raw.behind));
   const diffAdded = Number.isSafeInteger(raw.diffAdded) ? Math.max(0, raw.diffAdded ?? 0) : 0;
   const diffDeleted = Number.isSafeInteger(raw.diffDeleted) ? Math.max(0, raw.diffDeleted ?? 0) : 0;
-  const dirty =
-    raw.dirty || staged > 0 || unstaged > 0 || deleted > 0 || renamed > 0 || untracked > 0 || conflicted > 0;
+  const changedFiles = Number.isSafeInteger(raw.changedFiles)
+    ? Math.max(0, raw.changedFiles ?? 0)
+    : Math.max(staged, unstaged, deleted, renamed) + untracked + conflicted;
+  const dirty = raw.dirty || changedFiles > 0;
 
-  let flags = '';
-  if (conflicted > 0) flags += '=';
-  if (staged > 0) flags += '+';
-  if (unstaged > 0) flags += '!';
-  if (deleted > 0) flags += '-';
-  if (renamed > 0) flags += '>';
-  if (untracked > 0) flags += '?';
-  if (stash > 0) flags += '$';
+  const flags = conflicted > 0 ? `=${conflicted}` : '';
 
   let aheadBehind = '';
   if (ahead > 0) aheadBehind += `↑${ahead}`;
@@ -134,12 +130,13 @@ function resolveGitInfo(raw: SessionState['git']): ResolvedGitInfo | null {
   if (aheadBehind.length > 0) suffixParts.push(aheadBehind);
 
   const prefix = raw.detached ? `@${branch}` : branch;
-  const innerSuffix = suffixParts.length > 0 ? ` ${suffixParts.join(' ')}` : dirty ? '*' : '';
+  const innerSuffix = suffixParts.length > 0 ? ` ${suffixParts.join(' ')}` : changedFiles === 0 && dirty ? '*' : '';
   const summary = `${prefix}${innerSuffix}`;
   return {
     branch,
     detached: raw.detached,
     dirty,
+    changedFiles,
     staged,
     unstaged,
     untracked,

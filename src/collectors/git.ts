@@ -10,6 +10,7 @@ import { lstatIfPresentSync } from '../platform/atomic-fs.ts';
 import { type GitObjectFormat, createGitIsolation } from '../platform/git-isolation.ts';
 import type { RuntimeContext } from '../platform/runtime-context.ts';
 import { realpathExistingPrefixSync } from '../platform/safe-path.ts';
+import { countUntrackedLines, extractUntrackedPaths } from './git-untracked.ts';
 
 const GIT_TIMEOUT_MS = 150;
 const GIT_CACHE_TTL_MS = 2000;
@@ -38,7 +39,7 @@ const GIT_BRANCH_ARGS = [
   '--',
   '.git',
 ];
-const GIT_STATUS_ARGS = ['status', '--porcelain=v2', '--ignore-submodules=dirty'];
+const GIT_STATUS_ARGS = ['status', '--porcelain=v2', '--untracked-files=all', '--ignore-submodules=dirty'];
 const GIT_DIFF_ARGS = [
   'diff',
   '--numstat',
@@ -87,6 +88,7 @@ export function parseGitPorcelainV2(stdout: string): RawGitState | null {
   let detached = false;
   let ahead = 0;
   let behind = 0;
+  let changedFiles = 0;
   let staged = 0;
   let unstaged = 0;
   let untracked = 0;
@@ -115,8 +117,10 @@ export function parseGitPorcelainV2(stdout: string): RawGitState | null {
       const count = Number.parseInt(rawLine.slice('# stash '.length).trim(), 10);
       if (Number.isFinite(count) && count > 0) stash = count;
     } else if (rawLine.startsWith('u ')) {
+      changedFiles += 1;
       conflicted += 1;
     } else if (rawLine.startsWith('1 ') || rawLine.startsWith('2 ')) {
+      changedFiles += 1;
       const xy = rawLine.slice(2, 4);
       const x = xy[0] ?? '.';
       const y = xy[1] ?? '.';
@@ -136,6 +140,7 @@ export function parseGitPorcelainV2(stdout: string): RawGitState | null {
         unstaged += 1;
       }
     } else if (rawLine.startsWith('? ')) {
+      changedFiles += 1;
       untracked += 1;
     }
   }
@@ -144,8 +149,22 @@ export function parseGitPorcelainV2(stdout: string): RawGitState | null {
     branch = oid.slice(0, 7);
   }
   if (branch === null || branch.length === 0) return null;
-  const dirty = staged > 0 || unstaged > 0 || deleted > 0 || renamed > 0 || untracked > 0 || conflicted > 0;
-  return { branch, detached, dirty, staged, unstaged, untracked, deleted, renamed, conflicted, stash, ahead, behind };
+  const dirty = changedFiles > 0;
+  return {
+    branch,
+    detached,
+    dirty,
+    changedFiles,
+    staged,
+    unstaged,
+    untracked,
+    deleted,
+    renamed,
+    conflicted,
+    stash,
+    ahead,
+    behind,
+  };
 }
 
 function nullDeviceForPlatform(platform: NodeJS.Platform): string {
@@ -183,6 +202,10 @@ function buildGitOptionsArgs(platform: NodeJS.Platform): string[] {
     'core.fsmonitor=false',
     '-c',
     'core.untrackedCache=false',
+    '-c',
+    'core.quotePath=false',
+    '-c',
+    'status.relativePaths=false',
     '-c',
     `core.hooksPath=${nullDeviceForPlatform(platform)}`,
   ];
@@ -266,11 +289,24 @@ function* readGitState(ctx: GitCollectionContext): Generator<GitCommand, RawGitS
     const changes = yield { args: [...repoArgs, ...GIT_STATUS_ARGS], env: repoEnv };
     if (changes === null) return null;
     const state = parseGitPorcelainV2(`${branch}${changes}`);
-    if (state === null || state.staged + state.unstaged + state.renamed + state.conflicted === 0) return state;
+    if (state === null) return null;
 
-    const tree = base === '(initial)' ? createHash(paths.format).update('tree 0\0').digest('hex') : base;
-    const diff = yield { args: [...repoArgs, ...GIT_DIFF_ARGS, '--end-of-options', tree, '--'], env: repoEnv };
-    return diff === null ? state : addGitDiffStats(state, diff);
+    const hasTrackedChanges = state.staged + state.unstaged + state.renamed + state.conflicted > 0;
+    let tracked = state;
+    if (hasTrackedChanges) {
+      const tree = base === '(initial)' ? createHash(paths.format).update('tree 0\0').digest('hex') : base;
+      const diff = yield { args: [...repoArgs, ...GIT_DIFF_ARGS, '--end-of-options', tree, '--'], env: repoEnv };
+      if (diff !== null) tracked = addGitDiffStats(state, diff);
+    }
+
+    const untrackedAdded =
+      state.untracked > 0 ? countUntrackedLines(paths.worktree, extractUntrackedPaths(changes), ctx.platform) : 0;
+    if (untrackedAdded === 0) return tracked;
+    return {
+      ...tracked,
+      diffAdded: (tracked.diffAdded ?? 0) + untrackedAdded,
+      diffDeleted: tracked.diffDeleted ?? 0,
+    };
   } finally {
     isolated.close();
   }
@@ -348,8 +384,12 @@ export function collectGitState(cwd: string | null, ctx: GitCollectionContext): 
   return state;
 }
 
-export async function collectGitStateAsync(cwd: string | null, ctx: GitCollectionContext): Promise<RawGitState | null> {
-  if (cwd === null || cwd.trim().length === 0) return null;
+export async function collectGitStateAsync(
+  cwd: string | null,
+  ctx: GitCollectionContext,
+  signal?: AbortSignal,
+): Promise<RawGitState | null> {
+  if (signal?.aborted || cwd === null || cwd.trim().length === 0) return null;
   const canonicalCwd = realpathExistingPrefixSync(cwd);
   const nowMs = ctx.nowMs();
   const meta = probeGitMetaMtimes(canonicalCwd);
@@ -368,10 +408,12 @@ export async function collectGitStateAsync(cwd: string | null, ctx: GitCollectio
   let state: RawGitState | null = null;
   try {
     const run = async (command: GitCommand): Promise<string | null> => {
+      if (signal?.aborted) return null;
       try {
         const pending = runGitAsync('git', [...commonArgs, ...command.args], {
           ...options,
           env: { ...options.env, ...command.env },
+          signal,
         });
         pending.child.stdin?.end();
         return (await pending).stdout;
@@ -382,6 +424,10 @@ export async function collectGitStateAsync(cwd: string | null, ctx: GitCollectio
     const commands = readGitState(ctx);
     let next = commands.next();
     while (!next.done) {
+      if (signal?.aborted) {
+        commands.return(null);
+        return null;
+      }
       next = commands.next(await run(next.value));
     }
     state = next.value;
@@ -389,7 +435,9 @@ export async function collectGitStateAsync(cwd: string | null, ctx: GitCollectio
     // An unavailable isolation directory must not fall back to using workspace Git config.
   }
 
-  writeGitCacheEntry(canonicalCwd, state, ctx.nowMs(), meta);
+  if (!signal?.aborted) {
+    writeGitCacheEntry(canonicalCwd, state, ctx.nowMs(), meta);
+  }
   return state;
 }
 

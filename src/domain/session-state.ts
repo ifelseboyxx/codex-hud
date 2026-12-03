@@ -56,6 +56,7 @@ export interface RawGitState {
   readonly branch: string | null;
   readonly detached: boolean;
   readonly dirty: boolean;
+  readonly changedFiles?: number;
   readonly staged: number;
   readonly unstaged: number;
   readonly untracked: number;

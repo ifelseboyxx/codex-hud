@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.8.0] - 2026-12-03
+
+### Changed
+
+- **Unified Two-Domain Git Display across All 5 Surfaces (`S1`-`S5`)**: Replaced legacy symbol stacks (`+!?$`) with a clear two-domain layout (`git:(branch =N ↑A↓B) Nf +X -Y`) showing conflict counts (`=N` when present) and upstream sync inside parentheses and deduplicated changed file count (`Nf`) plus line counts (`+X -Y`) outside; narrow layouts degrade cleanly to `git:(branch =N) Nf`.
+- **Bounded Untracked Text Line Counting**: Added deduplicated `changedFiles` tracking and `--untracked-files=all` support in `src/collectors/git.ts` and `src/collectors/git-untracked.ts`, including non-binary untracked text file lines in `+N` under strict file-count, byte-size, symlink, and fail-closed repo-root containment bounds.
+
+### Fixed
+
+- **Clean MCP Stdio Shutdown & Async `EPIPE` Hardening**: Fixed `src/mcp/stdio-rpc.ts`, `src/mcp/statusline-server.ts`, `src/mcp-entry.ts`, and `src/cli-entry.ts` (`mcp-statusline`) so `SIGINT`/`SIGTERM` cleanly pause/unref `stdin`, cancel in-flight async Git enrichment via `AbortSignal` (cleaning up temporary Git isolation dirs), exit cleanly even under backpressured `stdout`, absorb async and same-tick `stdout` `EPIPE` errors without uncaught exceptions, and resolve `closed` immediately on pre-ended `stdin`.
+
 ## [v0.7.0] - 2026-12-03
 
 ### Added

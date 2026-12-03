@@ -43,13 +43,21 @@ export function formatGitDiffParts(vm: SnapshotViewModel): Array<{ text: string;
 }
 
 export function formatLocationPlain(vm: SnapshotViewModel): string {
-  const { cwdBasename, git } = vm;
+  const { cwdBasename, git, config } = vm;
   const parts: string[] = [];
   if (cwdBasename !== null && cwdBasename.length > 0) {
     parts.push(cwdBasename);
   }
   if (git !== null) {
-    parts.push(`git:(${git.summary})`, ...formatGitDiffParts(vm).map(({ text }) => text));
+    if (config.isNarrow) {
+      const prefix = git.detached ? `@${git.branch}` : git.branch;
+      const inner = git.conflicted > 0 ? ` =${git.conflicted}` : git.changedFiles === 0 && git.dirty ? '*' : '';
+      parts.push(`git:(${prefix}${inner})`);
+    } else {
+      parts.push(`git:(${git.summary})`);
+    }
+    if (git.changedFiles > 0) parts.push(`${git.changedFiles}f`);
+    parts.push(...formatGitDiffParts(vm).map(({ text }) => text));
   }
   return parts.join(' ');
 }
@@ -77,18 +85,6 @@ function formatModelAnsi(vm: SnapshotViewModel, p: AnsiPalette): string {
   return `${p.gray}[${p.reset}${p.bold}${p.cyan}${name}${p.reset}${extraPart}${p.gray}]${p.reset}`;
 }
 
-function formatAnsiGitFlags(git: ResolvedGitInfo, p: AnsiPalette): string {
-  const parts: string[] = [];
-  if (git.conflicted > 0) parts.push(`${p.red}=${p.reset}`);
-  if (git.staged > 0) parts.push(`${p.green}+${p.reset}`);
-  if (git.unstaged > 0) parts.push(`${p.yellow}!${p.reset}`);
-  if (git.deleted > 0) parts.push(`${p.red}-${p.reset}`);
-  if (git.renamed > 0) parts.push(`${p.cyan}>${p.reset}`);
-  if (git.untracked > 0) parts.push(`${p.gray}?${p.reset}`);
-  if (git.stash > 0) parts.push(`${p.magenta}$${p.reset}`);
-  return parts.join('');
-}
-
 function formatAnsiAheadBehind(git: ResolvedGitInfo, p: AnsiPalette): string {
   const parts: string[] = [];
   if (git.ahead > 0) parts.push(`${p.cyan}↑${git.ahead}${p.reset}`);
@@ -103,21 +99,24 @@ function formatLocationAnsi(vm: SnapshotViewModel, p: AnsiPalette, budget: numbe
   }
   if (vm.git !== null) {
     const prefix = vm.git.detached ? `@${vm.git.branch}` : vm.git.branch;
-    if (vm.config.isNarrow) {
-      const dirtyMark = vm.git.dirty ? `${p.yellow}*${p.reset}` : '';
-      parts.push(`${p.cyan}git:(${p.green}${prefix}${dirtyMark}${p.cyan})${p.reset}`);
-    } else {
-      const flags = formatAnsiGitFlags(vm.git, p);
+    const suffixParts: string[] = [];
+    if (vm.git.conflicted > 0) suffixParts.push(`${p.red}=${vm.git.conflicted}${p.reset}`);
+    if (!vm.config.isNarrow) {
       const ab = formatAnsiAheadBehind(vm.git, p);
-      const suffixParts: string[] = [];
-      if (flags.length > 0) suffixParts.push(flags);
       if (ab.length > 0) suffixParts.push(ab);
-      const innerSuffix =
-        suffixParts.length > 0 ? ` ${suffixParts.join(' ')}` : vm.git.dirty ? `${p.yellow}*${p.reset}` : '';
-      parts.push(`${p.cyan}git:(${p.green}${prefix}${innerSuffix}${p.cyan})${p.reset}`);
+    }
+    const innerSuffix =
+      suffixParts.length > 0
+        ? ` ${suffixParts.join(' ')}`
+        : vm.git.changedFiles === 0 && vm.git.dirty
+          ? `${p.yellow}*${p.reset}`
+          : '';
+    parts.push(`${p.cyan}git:(${p.green}${prefix}${innerSuffix}${p.cyan})${p.reset}`);
+    if (vm.git.changedFiles > 0) {
+      parts.push(`${p.yellow}${vm.git.changedFiles}f${p.reset}`);
     }
     const stats = formatGitDiffParts(vm).map(({ text, color }) => `${p[color]}${text}${p.reset}`);
-    if (stats.length > 0 && visibleLen([...parts, ...stats].join(' ')) < budget) parts.push(...stats);
+    if (stats.length > 0 && visibleLen([...parts, ...stats].join(' ')) < budget - 1) parts.push(...stats);
   }
   return parts.length > 0 ? parts.join(' ') : null;
 }
