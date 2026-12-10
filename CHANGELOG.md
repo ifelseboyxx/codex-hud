@@ -7,13 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.8.1] - 2026-12-10
+
 ### Changed
 
 - **git**: honor host global/system gitconfig, `[includeIf]`, `~user/`/`%(prefix)/` `core.excludesFile`, and XDG ignore files by replaying only allowlisted settings and validated ignore copies into the private Git comparison directory (restoring strict global/system config isolation at comparison time).
 
 ### Security
 
-- **git**: enforce unified Codex Home, regular-file, leaf/direct-parent symlink refusal (plus full ancestor symlink refusal inside repository roots), and `256 KiB` size bounds across `.git/info/exclude` and all `core.excludesFile`/XDG ignore sources; add budgeted pre-flight validation of repo-local and host Git config `[include]`/`[includeIf]`/`core.worktree` chains with `-c safe.bareRepository=explicit` and post-probe identity verification; and key the in-memory Git cache by effective platform-aware config environment variables.
+- **git**: add budgeted pre-flight validation of repo-local and host Git config `[include]`/`[includeIf]`/`core.worktree` chains with a Git-syntax lexer, hop-by-hop symlink traversal (`readlinkSync`), open-path relative include resolution, deterministic executable and `GIT_CONFIG_SYSTEM`/`GIT_CONFIG_NOSYSTEM` binding, `-c safe.bareRepository=explicit`, fd-bound `.git`/`commondir` pointer reads, and post-probe identity verification.
+- **git**: enforce unified Codex Home, regular-file, leaf/direct-parent symlink refusal (plus full ancestor symlink refusal inside repository roots), and `256 KiB` size bounds across `.git/info/exclude` and all `core.excludesFile`/XDG ignore sources; key the in-memory Git cache by platform-aware config and source environment variables.
 
 ## [v0.8.0] - 2026-12-03
 
