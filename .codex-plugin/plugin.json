@@ -1,0 +1,15 @@
+{
+  "name": "codex-hud",
+  "version": "0.8.1",
+  "description": "Zero-credential live terminal HUD and native MCP statusline provider for OpenAI Codex CLI.",
+  "author": {
+    "name": "ifelseboyxx",
+    "url": "https://github.com/ifelseboyxx"
+  },
+  "homepage": "https://github.com/ifelseboyxx/codex-hud#readme",
+  "repository": "https://github.com/ifelseboyxx/codex-hud",
+  "license": "MIT",
+  "keywords": ["codex", "codex-cli", "hud", "mcp", "statusline", "telemetry"],
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json"
+}
