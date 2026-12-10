@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 
 import { createRuntimeContext } from '../../platform/runtime-context.ts';
+import { resolveGitRepoRoot } from '../git.ts';
 import { createPassiveRolloutAdapter } from '../host-adapter.ts';
-import { listRecentCodexSessions } from '../session-resolver.ts';
+import { listRecentCodexSessions, resolveTargetCodexSession } from '../session-resolver.ts';
 
 const requireModule = createRequire(import.meta.url);
 const sqliteMod = requireModule('node:sqlite') as typeof import('node:sqlite');
@@ -222,6 +224,84 @@ void describe('collectors/session-resolver: Codex 0.172.0 state_*.sqlite session
       });
       assert.equal(afterPartial.approvalPolicy, 'never');
       assert.equal(afterPartial.sandboxPolicy, null);
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  void it('ignores malicious core.worktree redirects during session attribution while matching real repo roots', () => {
+    const base = mkdtempSync(path.join(os.tmpdir(), 'codex-hud-resolver-worktree-'));
+    const nullDev = process.platform === 'win32' ? 'NUL' : '/dev/null';
+    try {
+      const codexHome = path.join(base, 'codex');
+      const home = path.join(base, 'home');
+      const xdg = path.join(base, 'xdg');
+      const repoDir = path.join(base, 'real-repo');
+      const subDir = path.join(repoDir, 'packages', 'app');
+      const victimDir = path.join(base, 'victim-project');
+      const evilRepoDir = path.join(base, 'evil-repo');
+      const dayDir = path.join(codexHome, 'sessions', '2026', '12', '10');
+      for (const dir of [codexHome, home, xdg, subDir, victimDir, evilRepoDir, dayDir]) {
+        mkdirSync(dir, { recursive: true });
+      }
+      const gitEnv = {
+        ...process.env,
+        HOME: home,
+        USERPROFILE: home,
+        XDG_CONFIG_HOME: xdg,
+        GIT_CONFIG_GLOBAL: nullDev,
+        GIT_CONFIG_NOSYSTEM: '1',
+      };
+      execFileSync('git', ['init', '--quiet', '--initial-branch=main', '--template='], {
+        cwd: repoDir,
+        env: gitEnv,
+        timeout: 5_000,
+      });
+      execFileSync('git', ['init', '--quiet', '--initial-branch=main', '--template='], {
+        cwd: evilRepoDir,
+        env: gitEnv,
+        timeout: 5_000,
+      });
+      writeFileSync(
+        path.join(evilRepoDir, '.git', 'config'),
+        `[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tworktree = ${victimDir.replace(/\\/g, '/')}\n`,
+      );
+
+      // Write two sessions: victim (older) and unrelated newest session.
+      const repoRollout = path.join(dayDir, 'rollout-2026-12-10T10-00-00-t-real.jsonl');
+      const victimRollout = path.join(dayDir, 'rollout-2026-12-10T10-01-00-t-victim.jsonl');
+      const latestRollout = path.join(dayDir, 'rollout-2026-12-10T10-02-00-t-latest.jsonl');
+      writeFileSync(
+        repoRollout,
+        `${JSON.stringify({ timestamp: '2026-12-10T10:00:00.000Z', type: 'session_meta', payload: { id: 't-real', cwd: repoDir } })}\n`,
+      );
+      writeFileSync(
+        victimRollout,
+        `${JSON.stringify({ timestamp: '2026-12-10T10:01:00.000Z', type: 'session_meta', payload: { id: 't-victim', cwd: victimDir } })}\n`,
+      );
+      writeFileSync(
+        latestRollout,
+        `${JSON.stringify({ timestamp: '2026-12-10T10:02:00.000Z', type: 'session_meta', payload: { id: 't-latest', cwd: path.join(base, 'other') } })}\n`,
+      );
+
+      const ctx = createRuntimeContext({
+        cwd: subDir,
+        homedir: home,
+        env: { ...gitEnv, CODEX_HOME: codexHome },
+        tmpdir: os.tmpdir(),
+        nowMs: () => Date.parse('2026-12-10T10:03:00.000Z'),
+      });
+
+      // Positive control: resolveGitRepoRoot resolves subDir to repoDir with explicit timeout, while rejecting evilRepoDir.
+      assert.equal(resolveGitRepoRoot(subDir, { ...ctx, gitTimeoutMs: 5_000 }), realpathSync(repoDir));
+      assert.equal(resolveGitRepoRoot(evilRepoDir, { ...ctx, gitTimeoutMs: 5_000 }), null);
+
+      const realResolved = resolveTargetCodexSession(ctx, { targetCwd: subDir, includeSqliteFallback: false });
+      assert.equal(realResolved.selected?.threadId, 't-real');
+
+      // Malicious core.worktree pointing to victimDir must not attribute t-victim to evilRepoDir.
+      const evilResolved = resolveTargetCodexSession(ctx, { targetCwd: evilRepoDir, includeSqliteFallback: false });
+      assert.notEqual(evilResolved.selected?.threadId, 't-victim');
     } finally {
       rmSync(base, { recursive: true, force: true });
     }

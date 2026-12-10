@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **git**: honor host global/system gitconfig, `[includeIf]`, `~user/`/`%(prefix)/` `core.excludesFile`, and XDG ignore files by replaying only allowlisted settings and validated ignore copies into the private Git comparison directory (restoring strict global/system config isolation at comparison time).
+
+### Security
+
+- **git**: enforce unified Codex Home, regular-file, leaf/direct-parent symlink refusal (plus full ancestor symlink refusal inside repository roots), and `256 KiB` size bounds across `.git/info/exclude` and all `core.excludesFile`/XDG ignore sources; add budgeted pre-flight validation of repo-local and host Git config `[include]`/`[includeIf]`/`core.worktree` chains with `-c safe.bareRepository=explicit` and post-probe identity verification; and key the in-memory Git cache by effective platform-aware config environment variables.
+
 ## [v0.8.0] - 2026-12-03
 
 ### Changed

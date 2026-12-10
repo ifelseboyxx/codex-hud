@@ -3,31 +3,47 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
-import { nonEmptyStr } from '../domain/guards.ts';
+import { isSameOrDescendantPath, toComparePath } from '../domain/path-policy.ts';
 import type { RawGitState } from '../domain/session-state.ts';
-import { hasC0C1ControlChars, sanitizeTerminalLabel } from '../domain/text.ts';
+import { hasC0C1ControlChars } from '../domain/text.ts';
 import { lstatIfPresentSync } from '../platform/atomic-fs.ts';
-import { type GitObjectFormat, createGitIsolation } from '../platform/git-isolation.ts';
-import type { RuntimeContext } from '../platform/runtime-context.ts';
-import { realpathExistingPrefixSync } from '../platform/safe-path.ts';
+import {
+  type GitPreflightResult,
+  preflightGitConfig,
+  preflightGitConfigAsync,
+} from '../platform/git-config-preflight.ts';
+import { createGitIsolation } from '../platform/git-isolation.ts';
+import { resolveCodexHome, type RuntimeContext } from '../platform/runtime-context.ts';
+import {
+  concatRawPath,
+  isOutsideCodexHome,
+  realpathExistingPrefixSync,
+  realpathStrictSync,
+} from '../platform/safe-path.ts';
+import {
+  addGitDiffStats,
+  applySystemConfigBinding,
+  buildGitCacheKey,
+  buildGitOptionsArgs,
+  buildIsolatedGitEnv,
+  buildStrictComparisonEnv,
+  GIT_CONFIG_PROBE_PATTERN,
+  GIT_REPO_ARGS,
+  isGitExitCodeOne,
+  needsGitPathExpansion,
+  nullDeviceForPlatform,
+  parseGitPorcelainV2,
+  parseRepositoryPaths,
+  parseScopedGitConfig,
+  resolveDefaultXdgIgnorePath,
+  resolveExcludesPath,
+  validateDiscoveredRepositoryPaths,
+} from './git-env.ts';
 import { countUntrackedLines, extractUntrackedPaths } from './git-untracked.ts';
 
 const GIT_TIMEOUT_MS = 150;
 const GIT_CACHE_TTL_MS = 2000;
 const GIT_MAX_BUFFER_BYTES = 256 * 1024;
-const GIT_REPO_ARGS = [
-  'rev-parse',
-  '--path-format=absolute',
-  '--show-toplevel',
-  '--absolute-git-dir',
-  '--git-path',
-  'index',
-  '--git-path',
-  'objects',
-  '--git-path',
-  'info/exclude',
-  '--show-object-format',
-];
 const GIT_BRANCH_ARGS = [
   'status',
   '--porcelain=v2',
@@ -42,6 +58,7 @@ const GIT_BRANCH_ARGS = [
 const GIT_STATUS_ARGS = ['status', '--porcelain=v2', '--untracked-files=all', '--ignore-submodules=dirty'];
 const GIT_DIFF_ARGS = [
   'diff',
+  '--no-color',
   '--numstat',
   '--no-ext-diff',
   '--no-textconv',
@@ -49,27 +66,17 @@ const GIT_DIFF_ARGS = [
   '--ignore-submodules=all',
 ];
 const GIT_BRANCH_OID = /^# branch\.oid ([0-9a-f]{40}|[0-9a-f]{64}|\(initial\))$/m;
-const GIT_SAFE_CONFIG_KEYS =
-  '^(core\\.(filemode|ignorecase|symlinks|trustctime|autocrlf|eol|precomposeunicode)|status\\.(renames|showuntrackedfiles)|diff\\.(algorithm|renames))$';
-const GIT_SAFE_CONFIG_VALUES =
-  /^(?:true|yes|on|1|false|no|off|0|input|lf|crlf|native|normal|all|copies|myers|minimal|patience|histogram)$/i;
-const GIT_NUMSTAT_ROW = /^(\d+)\t(\d+)\t/;
 const runGitAsync = promisify(execFile);
 
-type GitCollectionContext = Pick<RuntimeContext, 'env' | 'homedir' | 'nowMs' | 'platform' | 'tmpdir'>;
+type GitCollectionContext = Pick<RuntimeContext, 'env' | 'homedir' | 'nowMs' | 'platform' | 'tmpdir'> & {
+  readonly gitTimeoutMs?: number;
+};
 
 interface GitCommand {
   readonly args: readonly string[];
   readonly env?: Record<string, string>;
-}
-
-interface GitRepositoryPaths {
-  readonly worktree: string;
-  readonly gitDir: string;
-  readonly index: string;
-  readonly objects: string;
-  readonly excludes: string;
-  readonly format: GitObjectFormat;
+  readonly replaceEnv?: boolean;
+  readonly allowExitCode1?: boolean;
 }
 
 interface CachedGitEntry {
@@ -81,212 +88,140 @@ interface CachedGitEntry {
 
 const gitMemoryCache = new Map<string, CachedGitEntry>();
 
-export function parseGitPorcelainV2(stdout: string): RawGitState | null {
-  if (stdout.length === 0) return null;
-  let branch: string | null = null;
-  let oid: string | null = null;
-  let detached = false;
-  let ahead = 0;
-  let behind = 0;
-  let changedFiles = 0;
-  let staged = 0;
-  let unstaged = 0;
-  let untracked = 0;
-  let deleted = 0;
-  let renamed = 0;
-  let conflicted = 0;
-  let stash = 0;
+export { parseGitPorcelainV2 };
 
-  for (const rawLine of stdout.split(/\r?\n/)) {
-    if (rawLine.startsWith('# branch.oid ')) {
-      oid = rawLine.slice('# branch.oid '.length).trim();
-    } else if (rawLine.startsWith('# branch.head ')) {
-      const val = rawLine.slice('# branch.head '.length).trim();
-      if (val === '(detached)') {
-        detached = true;
-      } else {
-        branch = sanitizeTerminalLabel(val);
-      }
-    } else if (rawLine.startsWith('# branch.ab ')) {
-      const match = /\+(\d+)\s+-(\d+)/.exec(rawLine);
-      if (match?.[1] && match[2]) {
-        ahead = Number.parseInt(match[1], 10);
-        behind = Number.parseInt(match[2], 10);
-      }
-    } else if (rawLine.startsWith('# stash ')) {
-      const count = Number.parseInt(rawLine.slice('# stash '.length).trim(), 10);
-      if (Number.isFinite(count) && count > 0) stash = count;
-    } else if (rawLine.startsWith('u ')) {
-      changedFiles += 1;
-      conflicted += 1;
-    } else if (rawLine.startsWith('1 ') || rawLine.startsWith('2 ')) {
-      changedFiles += 1;
-      const xy = rawLine.slice(2, 4);
-      const x = xy[0] ?? '.';
-      const y = xy[1] ?? '.';
-      if (x === 'R' || x === 'C') {
-        staged += 1;
-        renamed += 1;
-      } else if (x === 'D') {
-        staged += 1;
-        deleted += 1;
-      } else if (x !== '.' && x !== '?') {
-        staged += 1;
-      }
-      if (y === 'D') {
-        unstaged += 1;
-        deleted += 1;
-      } else if (y !== '.' && y !== '?') {
-        unstaged += 1;
-      }
-    } else if (rawLine.startsWith('? ')) {
-      changedFiles += 1;
-      untracked += 1;
-    }
-  }
-
-  if (detached && branch === null && oid !== null && oid !== '(initial)') {
-    branch = oid.slice(0, 7);
-  }
-  if (branch === null || branch.length === 0) return null;
-  const dirty = changedFiles > 0;
-  return {
-    branch,
-    detached,
-    dirty,
-    changedFiles,
-    staged,
-    unstaged,
-    untracked,
-    deleted,
-    renamed,
-    conflicted,
-    stash,
-    ahead,
-    behind,
-  };
-}
-
-function nullDeviceForPlatform(platform: NodeJS.Platform): string {
-  return platform === 'win32' ? 'NUL' : '/dev/null';
-}
-
-function buildIsolatedGitEnv(
-  env: Readonly<Record<string, string | undefined>>,
-  platform: NodeJS.Platform,
-): Record<string, string> {
-  const nullDev = nullDeviceForPlatform(platform);
-  const isolated: Record<string, string> = {
-    LANG: 'C',
-    LC_ALL: 'C',
-    GIT_OPTIONAL_LOCKS: '0',
-    GIT_TERMINAL_PROMPT: '0',
-    GIT_NO_LAZY_FETCH: '1',
-    GIT_ALLOW_PROTOCOL: '',
-    GIT_CONFIG_GLOBAL: nullDev,
-    GIT_CONFIG_NOSYSTEM: '1',
-    GIT_ATTR_NOSYSTEM: '1',
-  };
-  for (const key of ['PATH', 'HOME', 'USERPROFILE', 'SYSTEMROOT', 'COMSPEC'] as const) {
-    const val = nonEmptyStr(env[key]);
-    if (val !== undefined) isolated[key] = val;
-  }
-  return isolated;
-}
-
-function buildGitOptionsArgs(platform: NodeJS.Platform): string[] {
-  return [
-    '--no-pager',
-    '--no-optional-locks',
-    '-c',
-    'core.fsmonitor=false',
-    '-c',
-    'core.untrackedCache=false',
-    '-c',
-    'core.quotePath=false',
-    '-c',
-    'status.relativePaths=false',
-    '-c',
-    `core.hooksPath=${nullDeviceForPlatform(platform)}`,
-  ];
-}
-
-function gitCommandOptions(cwd: string, ctx: Pick<RuntimeContext, 'env' | 'platform'>) {
+function gitCommandOptions(
+  cwd: string,
+  ctx: Pick<GitCollectionContext, 'env' | 'platform' | 'gitTimeoutMs'>,
+  preflight: Extract<GitPreflightResult, { readonly status: 'ok' }>,
+) {
   return {
     cwd,
-    env: buildIsolatedGitEnv(ctx.env, ctx.platform),
+    env: applySystemConfigBinding(
+      buildIsolatedGitEnv(ctx.env, ctx.platform),
+      preflight.systemConfigBinding,
+      ctx.platform,
+    ),
     encoding: 'utf8' as const,
-    timeout: GIT_TIMEOUT_MS,
+    timeout: ctx.gitTimeoutMs ?? GIT_TIMEOUT_MS,
     maxBuffer: GIT_MAX_BUFFER_BYTES,
     windowsHide: true,
   };
 }
 
-function parseRepositoryPaths(stdout: string): GitRepositoryPaths | null {
-  const [worktree, gitDir, index, objects, excludes, format, end, ...extra] = stdout.split(/\r?\n/);
-  if (format !== 'sha1' && format !== 'sha256') return null;
-  if (end !== '' || extra.length > 0) return null;
-  if (!worktree || !gitDir || !index || !objects || !excludes) return null;
-  const paths = [worktree, gitDir, index, objects, excludes];
-  if (paths.some((entry) => !path.isAbsolute(entry) || hasC0C1ControlChars(entry))) return null;
-  return { worktree, gitDir, index, objects, excludes, format };
-}
-
-function gitSafeConfigArgs(stdout: string): string[] {
-  const args: string[] = [];
-  const allowedKeys = new RegExp(GIT_SAFE_CONFIG_KEYS);
-  for (const row of stdout.split('\0')) {
-    const [key, value, ...rest] = row.split('\n');
-    if (key === undefined || value === undefined || rest.length > 0) continue;
-    if (allowedKeys.test(key) && GIT_SAFE_CONFIG_VALUES.test(value)) args.push('-c', `${key}=${value}`);
-  }
-  return args;
-}
-
-function addGitDiffStats(state: RawGitState, stdout: string): RawGitState {
-  let diffAdded = 0;
-  let diffDeleted = 0;
-  for (const line of stdout.split('\n')) {
-    const match = GIT_NUMSTAT_ROW.exec(line);
-    if (match === null) continue;
-    diffAdded += Number(match[1]);
-    diffDeleted += Number(match[2]);
-  }
-  return { ...state, diffAdded, diffDeleted };
-}
-
-function* readGitState(ctx: GitCollectionContext): Generator<GitCommand, RawGitState | null, string | null> {
-  const discovery = yield { args: GIT_REPO_ARGS };
-  const paths = discovery === null ? null : parseRepositoryPaths(discovery);
-  if (paths === null) return null;
+function* readGitState(
+  canonicalCwd: string,
+  ctx: GitCollectionContext,
+  isolatedEnv: Readonly<Record<string, string>>,
+  preflight: Extract<GitPreflightResult, { readonly status: 'ok' }>,
+): Generator<GitCommand, RawGitState | null, string | null> {
+  const codexHome = resolveCodexHome(ctx);
+  const strictCompareEnv = buildStrictComparisonEnv(isolatedEnv, ctx.platform);
+  const discoveryEnv = preflight.hostHasSafeDirectory ? isolatedEnv : strictCompareEnv;
+  const discovery = yield { args: GIT_REPO_ARGS, env: discoveryEnv, replaceEnv: true };
+  const rawPaths = discovery === null ? null : parseRepositoryPaths(discovery);
+  const paths =
+    rawPaths === null
+      ? null
+      : validateDiscoveredRepositoryPaths(
+          rawPaths,
+          canonicalCwd,
+          {
+            worktree: preflight.locatedWorktree,
+            gitDir: preflight.locatedGitDir,
+            commonDir: preflight.locatedCommonDir,
+          },
+          codexHome,
+          ctx.platform,
+        );
+  if (paths === null || !preflight.verifyIdentities()) return null;
 
   const isolated = createGitIsolation(paths.worktree, ctx);
   try {
-    // Keep upstream and stash metadata, but give the source repository no worktree files or index to filter.
+    // Keep upstream and stash metadata, but give the source repository no worktree files, index, or excludes to read.
     const branch = yield {
-      args: [`--git-dir=${paths.gitDir}`, `--work-tree=${isolated.emptyWorktree}`, ...GIT_BRANCH_ARGS],
-      env: { GIT_INDEX_FILE: path.join(isolated.emptyWorktree, 'empty-index') },
+      args: [
+        `--git-dir=${paths.gitDir}`,
+        `--work-tree=${isolated.emptyWorktree}`,
+        '-c',
+        'core.excludesFile=',
+        ...GIT_BRANCH_ARGS,
+      ],
+      env: { ...discoveryEnv, GIT_INDEX_FILE: path.join(isolated.emptyWorktree, 'empty-index') },
+      replaceEnv: true,
     };
     if (branch === null) return null;
     const base = GIT_BRANCH_OID.exec(branch)?.[1];
     if (base === undefined) return null;
 
     isolated.writeHead(base === '(initial)' ? null : base, paths.format);
-    const safeConfig = yield {
-      args: [`--git-dir=${paths.gitDir}`, 'config', '--null', '--get-regexp', GIT_SAFE_CONFIG_KEYS],
+    isolated.writeInfoExclude(paths.excludes, paths.gitDir, paths.commonDir);
+    const configProbe = yield {
+      args: [
+        `--git-dir=${paths.gitDir}`,
+        'config',
+        '--show-origin',
+        '--includes',
+        '--null',
+        '--get-regexp',
+        GIT_CONFIG_PROBE_PATTERN,
+      ],
+      allowExitCode1: true,
     };
+    if (configProbe === null || !preflight.verifyIdentities()) return null;
+    const parsedConfig = parseScopedGitConfig(configProbe, (originPath) => isolated.isAllowedConfigOrigin(originPath));
+    if (parsedConfig.blockedOrigin) return null;
+
+    let copiedExcludes: string | null = null;
+    if (parsedConfig.excludesFile === undefined) {
+      const xdgIgnore = resolveDefaultXdgIgnorePath(ctx.env, ctx.homedir, ctx.platform);
+      copiedExcludes = isolated.writeExcludesFile(xdgIgnore, paths.gitDir, paths.commonDir);
+    } else if (parsedConfig.excludesFile.length > 0 && !hasC0C1ControlChars(parsedConfig.excludesFile)) {
+      const rawValue = parsedConfig.excludesFile;
+      let resolved: string | null = null;
+      if (needsGitPathExpansion(rawValue, ctx.platform)) {
+        const expanded = yield {
+          args: [
+            `--git-dir=${isolated.repository}`,
+            '-c',
+            `core.excludesfile=${rawValue}`,
+            'config',
+            '--no-includes',
+            '--null',
+            '--type=path',
+            '--get',
+            'core.excludesfile',
+          ],
+          env: strictCompareEnv,
+          replaceEnv: true,
+        };
+        if (expanded === null) return null;
+        const cleanExpanded = expanded.replace(/\0$/, '');
+        if (cleanExpanded.length === 0 || hasC0C1ControlChars(cleanExpanded)) return null;
+        resolved = path.isAbsolute(cleanExpanded)
+          ? cleanExpanded
+          : concatRawPath(paths.worktree, cleanExpanded, ctx.platform);
+      } else {
+        resolved = resolveExcludesPath(rawValue, paths.worktree, ctx.env, ctx.homedir, ctx.platform);
+      }
+      if (resolved !== null) {
+        copiedExcludes = isolated.writeExcludesFile(resolved, paths.gitDir, paths.commonDir);
+      }
+    }
+
     const repoArgs = [
       `--git-dir=${isolated.repository}`,
       `--work-tree=${paths.worktree}`,
+      ...parsedConfig.safeArgs,
       '-c',
-      `core.excludesFile=${paths.excludes}`,
-      ...gitSafeConfigArgs(safeConfig ?? ''),
+      `core.excludesFile=${copiedExcludes ?? ''}`,
     ];
-    const repoEnv = {
+    const repoEnv: Record<string, string> = {
+      ...strictCompareEnv,
       GIT_INDEX_FILE: paths.index,
       GIT_ALTERNATE_OBJECT_DIRECTORIES: JSON.stringify(paths.objects),
     };
-    const changes = yield { args: [...repoArgs, ...GIT_STATUS_ARGS], env: repoEnv };
+    const changes = yield { args: [...repoArgs, ...GIT_STATUS_ARGS], env: repoEnv, replaceEnv: true };
     if (changes === null) return null;
     const state = parseGitPorcelainV2(`${branch}${changes}`);
     if (state === null) return null;
@@ -295,12 +230,18 @@ function* readGitState(ctx: GitCollectionContext): Generator<GitCommand, RawGitS
     let tracked = state;
     if (hasTrackedChanges) {
       const tree = base === '(initial)' ? createHash(paths.format).update('tree 0\0').digest('hex') : base;
-      const diff = yield { args: [...repoArgs, ...GIT_DIFF_ARGS, '--end-of-options', tree, '--'], env: repoEnv };
+      const diff = yield {
+        args: [...repoArgs, ...GIT_DIFF_ARGS, '--end-of-options', tree, '--'],
+        env: repoEnv,
+        replaceEnv: true,
+      };
       if (diff !== null) tracked = addGitDiffStats(state, diff);
     }
 
     const untrackedAdded =
-      state.untracked > 0 ? countUntrackedLines(paths.worktree, extractUntrackedPaths(changes), ctx.platform) : 0;
+      state.untracked > 0
+        ? countUntrackedLines(paths.worktree, extractUntrackedPaths(changes), ctx.platform, codexHome)
+        : 0;
     if (untrackedAdded === 0) return tracked;
     return {
       ...tracked,
@@ -313,26 +254,30 @@ function* readGitState(ctx: GitCollectionContext): Generator<GitCommand, RawGitS
 }
 
 function probeGitMetaMtimes(cwd: string): { readonly head: number | null; readonly index: number | null } {
-  const gitEntry = lstatIfPresentSync(path.join(cwd, '.git'));
-  if (gitEntry === null || !gitEntry.isDirectory()) return { head: null, index: null };
-  const head = lstatIfPresentSync(path.join(cwd, '.git', 'HEAD'));
-  const index = lstatIfPresentSync(path.join(cwd, '.git', 'index'));
-  return { head: head?.mtimeMs ?? null, index: index?.mtimeMs ?? null };
+  try {
+    const gitEntry = lstatIfPresentSync(path.join(cwd, '.git'));
+    if (gitEntry === null || !gitEntry.isDirectory()) return { head: null, index: null };
+    const head = lstatIfPresentSync(path.join(cwd, '.git', 'HEAD'));
+    const index = lstatIfPresentSync(path.join(cwd, '.git', 'index'));
+    return { head: head?.mtimeMs ?? null, index: index?.mtimeMs ?? null };
+  } catch {
+    return { head: null, index: null };
+  }
 }
 
 function writeGitCacheEntry(
-  canonicalCwd: string,
+  cacheKey: string,
   state: RawGitState | null,
   fetchedAtMs: number,
   meta: { readonly head: number | null; readonly index: number | null },
 ): void {
-  if (gitMemoryCache.has(canonicalCwd)) {
-    gitMemoryCache.delete(canonicalCwd);
+  if (gitMemoryCache.has(cacheKey)) {
+    gitMemoryCache.delete(cacheKey);
   } else if (gitMemoryCache.size >= 64) {
     const oldest = gitMemoryCache.keys().next().value;
     if (oldest !== undefined) gitMemoryCache.delete(oldest);
   }
-  gitMemoryCache.set(canonicalCwd, {
+  gitMemoryCache.set(cacheKey, {
     state,
     fetchedAtMs,
     headMtimeMs: meta.head,
@@ -340,47 +285,66 @@ function writeGitCacheEntry(
   });
 }
 
-export function collectGitState(cwd: string | null, ctx: GitCollectionContext): RawGitState | null {
-  if (cwd === null || cwd.trim().length === 0) return null;
-  const canonicalCwd = realpathExistingPrefixSync(cwd);
-  const nowMs = ctx.nowMs();
-  const meta = probeGitMetaMtimes(canonicalCwd);
-  const cached = gitMemoryCache.get(canonicalCwd);
+function readFreshGitCache(
+  cacheKey: string,
+  nowMs: number,
+  meta: { readonly head: number | null; readonly index: number | null },
+): { readonly hit: true; readonly state: RawGitState | null } | { readonly hit: false } {
+  const cached = gitMemoryCache.get(cacheKey);
   if (
     cached !== undefined &&
     nowMs - cached.fetchedAtMs < GIT_CACHE_TTL_MS &&
     cached.headMtimeMs === meta.head &&
     cached.indexMtimeMs === meta.index
   ) {
-    return cached.state;
+    return { hit: true, state: cached.state };
   }
+  return { hit: false };
+}
 
-  const commonArgs = buildGitOptionsArgs(ctx.platform);
-  const options = gitCommandOptions(canonicalCwd, ctx);
+function resolveCommandEnv(baseEnv: Record<string, string>, command: GitCommand): Record<string, string> {
+  if (command.replaceEnv === true && command.env !== undefined) return command.env;
+  return command.env === undefined ? baseEnv : { ...baseEnv, ...command.env };
+}
+
+export function collectGitState(cwd: string | null, ctx: GitCollectionContext): RawGitState | null {
+  if (cwd === null || cwd.trim().length === 0) return null;
+  const canonicalCwd = realpathExistingPrefixSync(cwd);
+  const cacheKey = buildGitCacheKey(canonicalCwd, ctx.env, ctx.homedir, ctx.platform);
+  const nowMs = ctx.nowMs();
+  const meta = probeGitMetaMtimes(canonicalCwd);
+  const cached = readFreshGitCache(cacheKey, nowMs, meta);
+  if (cached.hit) return cached.state;
+
   let state: RawGitState | null = null;
-  try {
-    const run = (command: GitCommand): string | null => {
-      try {
-        return execFileSync('git', [...commonArgs, ...command.args], {
-          ...options,
-          env: { ...options.env, ...command.env },
-          stdio: ['ignore', 'pipe', 'ignore'],
-        });
-      } catch {
-        return null;
+  const preflight = preflightGitConfig(canonicalCwd, ctx);
+  if (preflight.status === 'ok') {
+    const commonArgs = buildGitOptionsArgs(ctx.platform);
+    const options = gitCommandOptions(canonicalCwd, ctx, preflight);
+    try {
+      const run = (command: GitCommand): string | null => {
+        try {
+          return execFileSync(preflight.gitBinary, [...commonArgs, ...command.args], {
+            ...options,
+            env: resolveCommandEnv(options.env, command),
+            stdio: ['ignore', 'pipe', 'ignore'],
+          });
+        } catch (err: unknown) {
+          return command.allowExitCode1 === true && isGitExitCodeOne(err) ? '' : null;
+        }
+      };
+      const commands = readGitState(canonicalCwd, ctx, options.env, preflight);
+      let next = commands.next();
+      while (!next.done) {
+        next = commands.next(run(next.value));
       }
-    };
-    const commands = readGitState(ctx);
-    let next = commands.next();
-    while (!next.done) {
-      next = commands.next(run(next.value));
+      state = next.value;
+    } catch {
+      // An unavailable isolation directory must not fall back to using workspace Git config.
     }
-    state = next.value;
-  } catch {
-    // An unavailable isolation directory must not fall back to using workspace Git config.
   }
 
-  writeGitCacheEntry(canonicalCwd, state, nowMs, meta);
+  writeGitCacheEntry(cacheKey, state, nowMs, meta);
   return state;
 }
 
@@ -391,78 +355,101 @@ export async function collectGitStateAsync(
 ): Promise<RawGitState | null> {
   if (signal?.aborted || cwd === null || cwd.trim().length === 0) return null;
   const canonicalCwd = realpathExistingPrefixSync(cwd);
+  const cacheKey = buildGitCacheKey(canonicalCwd, ctx.env, ctx.homedir, ctx.platform);
   const nowMs = ctx.nowMs();
   const meta = probeGitMetaMtimes(canonicalCwd);
-  const cached = gitMemoryCache.get(canonicalCwd);
-  if (
-    cached !== undefined &&
-    nowMs - cached.fetchedAtMs < GIT_CACHE_TTL_MS &&
-    cached.headMtimeMs === meta.head &&
-    cached.indexMtimeMs === meta.index
-  ) {
-    return cached.state;
-  }
+  const cached = readFreshGitCache(cacheKey, nowMs, meta);
+  if (cached.hit) return cached.state;
 
-  const commonArgs = buildGitOptionsArgs(ctx.platform);
-  const options = gitCommandOptions(canonicalCwd, ctx);
   let state: RawGitState | null = null;
-  try {
-    const run = async (command: GitCommand): Promise<string | null> => {
-      if (signal?.aborted) return null;
-      try {
-        const pending = runGitAsync('git', [...commonArgs, ...command.args], {
-          ...options,
-          env: { ...options.env, ...command.env },
-          signal,
-        });
-        pending.child.stdin?.end();
-        return (await pending).stdout;
-      } catch {
-        return null;
+  const preflight = await preflightGitConfigAsync(canonicalCwd, ctx, { signal });
+  if (signal?.aborted) return null;
+  if (preflight.status === 'ok') {
+    const commonArgs = buildGitOptionsArgs(ctx.platform);
+    const options = gitCommandOptions(canonicalCwd, ctx, preflight);
+    try {
+      const run = async (command: GitCommand): Promise<string | null> => {
+        if (signal?.aborted) return null;
+        try {
+          const pending = runGitAsync(preflight.gitBinary, [...commonArgs, ...command.args], {
+            ...options,
+            env: resolveCommandEnv(options.env, command),
+            signal,
+          });
+          pending.child.stdin?.end();
+          return (await pending).stdout;
+        } catch (err: unknown) {
+          return command.allowExitCode1 === true && isGitExitCodeOne(err) ? '' : null;
+        }
+      };
+      const commands = readGitState(canonicalCwd, ctx, options.env, preflight);
+      let next = commands.next();
+      while (!next.done) {
+        if (signal?.aborted) {
+          commands.return(null);
+          return null;
+        }
+        next = commands.next(await run(next.value));
       }
-    };
-    const commands = readGitState(ctx);
-    let next = commands.next();
-    while (!next.done) {
-      if (signal?.aborted) {
-        commands.return(null);
-        return null;
-      }
-      next = commands.next(await run(next.value));
+      state = next.value;
+    } catch {
+      // An unavailable isolation directory must not fall back to using workspace Git config.
     }
-    state = next.value;
-  } catch {
-    // An unavailable isolation directory must not fall back to using workspace Git config.
   }
 
   if (!signal?.aborted) {
-    writeGitCacheEntry(canonicalCwd, state, ctx.nowMs(), meta);
+    writeGitCacheEntry(cacheKey, state, ctx.nowMs(), meta);
   }
   return state;
 }
 
-export function resolveGitRepoRoot(cwd: string, ctx: Pick<RuntimeContext, 'env' | 'platform'>): string | null {
+export function resolveGitRepoRoot(
+  cwd: string,
+  ctx: Pick<RuntimeContext, 'env' | 'homedir' | 'platform'> & { readonly gitTimeoutMs?: number },
+): string | null {
+  const targetCanonical = realpathExistingPrefixSync(cwd);
+  const preflight = preflightGitConfig(targetCanonical, ctx);
+  if (preflight.status !== 'ok') return null;
+  const isolatedEnv = applySystemConfigBinding(
+    buildIsolatedGitEnv(ctx.env, ctx.platform),
+    preflight.systemConfigBinding,
+    ctx.platform,
+  );
+  const cmdEnv = preflight.hostHasSafeDirectory ? isolatedEnv : buildStrictComparisonEnv(isolatedEnv, ctx.platform);
   try {
     const out = execFileSync(
-      'git',
+      preflight.gitBinary,
       [
         '--no-optional-locks',
+        '-c',
+        'safe.bareRepository=explicit',
         '-c',
         `core.hooksPath=${nullDeviceForPlatform(ctx.platform)}`,
         'rev-parse',
         '--show-toplevel',
       ],
       {
-        cwd,
-        env: buildIsolatedGitEnv(ctx.env, ctx.platform),
+        cwd: targetCanonical,
+        env: cmdEnv,
         encoding: 'utf8',
-        timeout: GIT_TIMEOUT_MS,
+        timeout: ctx.gitTimeoutMs ?? GIT_TIMEOUT_MS,
         maxBuffer: 16 * 1024,
         windowsHide: true,
         stdio: ['ignore', 'pipe', 'ignore'],
       },
     ).trim();
-    return out.length > 0 ? realpathExistingPrefixSync(out) : null;
+    if (out.length === 0 || !preflight.verifyIdentities()) return null;
+    const repoRoot = realpathStrictSync(out);
+    if (repoRoot === null) return null;
+    const codexHome = resolveCodexHome(ctx);
+    if (
+      !isOutsideCodexHome(repoRoot, codexHome, ctx.platform) ||
+      !isSameOrDescendantPath(repoRoot, targetCanonical, ctx.platform) ||
+      toComparePath(repoRoot, ctx.platform) !== toComparePath(preflight.locatedWorktree, ctx.platform)
+    ) {
+      return null;
+    }
+    return repoRoot;
   } catch {
     return null;
   }

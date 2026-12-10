@@ -1,8 +1,9 @@
-import { lstatSync, realpathSync, statSync } from 'node:fs';
+import { lstatSync, readlinkSync, realpathSync, statSync, type Stats } from 'node:fs';
 import path from 'node:path';
 
 import { getErrCode } from '../domain/guards.ts';
 import { isAllowedCodexRelativePath, isSameOrDescendantPath, toPosixPath } from '../domain/path-policy.ts';
+import { hasC0C1ControlChars } from '../domain/text.ts';
 
 function isSameOrDescendantByFileId(parentDir: string, targetPath: string): boolean {
   let parentStat: ReturnType<typeof statSync>;
@@ -63,6 +64,247 @@ export function assertNotInsideCodexHome(
   ) {
     throw new Error(`Refusing write inside Codex Home boundary: ${targetPath}`);
   }
+}
+
+export function isOutsideCodexHome(targetPath: string, codexHome: string, platform: NodeJS.Platform): boolean {
+  try {
+    assertNotInsideCodexHome(targetPath, codexHome, platform);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const MAX_SYMLINK_HOPS = 40;
+
+export interface PathStepBudget {
+  remaining: number;
+}
+
+export type StepByStepPathResult =
+  | { readonly status: 'invalid' }
+  | { readonly status: 'missing'; readonly resolvedPath: string }
+  | { readonly status: 'exists'; readonly realPath: string; readonly stat: Stats };
+
+export interface StepByStepPathOptions {
+  readonly codexHome: string;
+  readonly platform: NodeJS.Platform;
+  readonly forbidSymlinkRoots?: readonly string[];
+  readonly forbidLeafSymlink?: boolean;
+  readonly forbidDirectParentSymlink?: boolean;
+  readonly observedLinks?: Map<string, string>;
+  readonly stepBudget?: PathStepBudget;
+  readonly signal?: AbortSignal;
+}
+
+export function lstatSafeSync(
+  targetPath: string,
+): { readonly ok: true; readonly stat: Stats | null } | { readonly ok: false } {
+  try {
+    return { ok: true, stat: lstatSync(targetPath) };
+  } catch (err) {
+    const code = getErrCode(err);
+    if (code === 'ENOENT' || code === 'ENOTDIR') return { ok: true, stat: null };
+    return { ok: false };
+  }
+}
+
+export function readlinkSafeSync(targetPath: string): string | null {
+  try {
+    return readlinkSync(targetPath);
+  } catch {
+    return null;
+  }
+}
+
+export function concatRawPath(prefix: string, suffix: string, platform: NodeJS.Platform): string {
+  if (platform === 'win32') {
+    const cleanPrefix = prefix.replace(/[/\\]+$/, '');
+    const cleanSuffix = suffix.replace(/^[/\\]+/, '');
+    if (cleanPrefix.length === 0) return `\\${cleanSuffix}`;
+    if (cleanSuffix.length === 0) return /^[A-Za-z]:$/.test(cleanPrefix) ? `${cleanPrefix}\\` : cleanPrefix;
+    return `${cleanPrefix}\\${cleanSuffix}`;
+  }
+  const cleanPrefix = prefix.replace(/\/+$/, '');
+  const cleanSuffix = suffix.replace(/^\/+/, '');
+  if (cleanPrefix.length === 0) return `/${cleanSuffix}`;
+  if (cleanSuffix.length === 0) return cleanPrefix;
+  return `${cleanPrefix}/${cleanSuffix}`;
+}
+
+type WalkToken = { readonly kind: 'seg'; readonly name: string } | { readonly kind: 'markViaSymlink' };
+
+function hasRemainingParentToken(stack: readonly WalkToken[]): boolean {
+  for (let i = stack.length - 1; i >= 0; i -= 1) {
+    const tok = stack[i];
+    if (tok?.kind === 'seg' && tok.name === '..') return true;
+  }
+  return false;
+}
+
+function isLeafRemaining(stack: readonly WalkToken[]): boolean {
+  for (let i = stack.length - 1; i >= 0; i -= 1) {
+    const tok = stack[i];
+    if (tok?.kind === 'seg' && tok.name !== '' && tok.name !== '.') return false;
+  }
+  return true;
+}
+
+function pushSegmentsReversed(stack: WalkToken[], segments: readonly string[]): void {
+  for (let i = segments.length - 1; i >= 0; i -= 1) {
+    stack.push({ kind: 'seg', name: segments[i] ?? '' });
+  }
+}
+
+function splitAbsoluteRawPath(
+  rawPath: string,
+  platform: NodeJS.Platform,
+  fallbackRoot: string,
+): { readonly startDir: string; readonly segments: readonly string[]; readonly isAbsolute: boolean } | null {
+  if (rawPath.length === 0 || rawPath.includes('\0') || hasC0C1ControlChars(rawPath)) return null;
+  if (platform === 'win32') {
+    if (rawPath.startsWith('\\\\') || rawPath.startsWith('//')) return null;
+    if (/^[A-Za-z]:/.test(rawPath)) {
+      if (!/^[A-Za-z]:[/\\]/.test(rawPath)) return null;
+      return {
+        startDir: `${rawPath.slice(0, 2)}${path.sep}`,
+        segments: rawPath.slice(3).split(/[/\\]/),
+        isAbsolute: true,
+      };
+    }
+    if (rawPath.startsWith('/') || rawPath.startsWith('\\')) {
+      return { startDir: fallbackRoot, segments: rawPath.slice(1).split(/[/\\]/), isAbsolute: true };
+    }
+    return { startDir: '', segments: rawPath.split(/[/\\]/), isAbsolute: false };
+  }
+  if (rawPath.startsWith('/')) {
+    return { startDir: '/', segments: rawPath.slice(1).split('/'), isAbsolute: true };
+  }
+  return { startDir: '', segments: rawPath.split('/'), isAbsolute: false };
+}
+
+function splitInitialRawPath(
+  baseDir: string,
+  rawPath: string,
+  platform: NodeJS.Platform,
+): { readonly startDir: string; readonly segments: readonly string[] } | null {
+  const baseRoot = platform === 'win32' ? path.parse(baseDir).root || path.sep : '/';
+  const direct = splitAbsoluteRawPath(rawPath, platform, baseRoot);
+  if (direct === null) return null;
+  if (direct.isAbsolute) return { startDir: direct.startDir, segments: direct.segments };
+  const baseParsed = splitAbsoluteRawPath(baseDir, platform, baseRoot);
+  if (baseParsed !== null && baseParsed.isAbsolute) {
+    return { startDir: baseParsed.startDir, segments: [...baseParsed.segments, ...direct.segments] };
+  }
+  return { startDir: baseDir, segments: direct.segments };
+}
+
+export function resolveStepByStepPath(
+  baseDir: string,
+  rawPath: string,
+  options: StepByStepPathOptions,
+): StepByStepPathResult {
+  const { codexHome, platform, stepBudget, signal } = options;
+  if (signal?.aborted) return { status: 'invalid' };
+  const split = splitInitialRawPath(baseDir, rawPath, platform);
+  if (split === null) return { status: 'invalid' };
+
+  const canonicalForbidRoots: string[] = [];
+  for (const rootDir of options.forbidSymlinkRoots ?? []) {
+    const realRoot = realpathStrictSync(rootDir);
+    if (realRoot === null) return { status: 'invalid' };
+    canonicalForbidRoots.push(realRoot);
+  }
+
+  const frames: Array<{ readonly dir: string; readonly viaSymlink: boolean }> = [
+    { dir: split.startDir, viaSymlink: false },
+  ];
+  const pending: WalkToken[] = [];
+  pushSegmentsReversed(pending, split.segments);
+
+  let missing = false;
+  let symlinkHops = 0;
+  while (pending.length > 0) {
+    if (signal?.aborted) return { status: 'invalid' };
+    const token = pending.pop()!;
+    if (token.kind === 'markViaSymlink') {
+      const current = frames[frames.length - 1]!;
+      frames[frames.length - 1] = { dir: current.dir, viaSymlink: true };
+      continue;
+    }
+    const seg = token.name;
+    if (seg === '' || seg === '.') continue;
+    if (stepBudget !== undefined) {
+      stepBudget.remaining -= 1;
+      if (stepBudget.remaining < 0) return { status: 'invalid' };
+    }
+    const top = frames[frames.length - 1]!;
+    if (seg === '..') {
+      if (missing) return { status: 'invalid' };
+      const parentDir = path.dirname(top.dir);
+      if (!isOutsideCodexHome(parentDir, codexHome, platform)) return { status: 'invalid' };
+      if (frames.length > 1 && frames[frames.length - 2]?.dir === parentDir) {
+        frames.pop();
+      } else {
+        frames.length = 0;
+        frames.push({ dir: parentDir, viaSymlink: false });
+      }
+      continue;
+    }
+    if (missing) {
+      if (hasRemainingParentToken(pending)) return { status: 'invalid' };
+      const nextMissing = path.join(top.dir, seg);
+      if (!isOutsideCodexHome(nextMissing, codexHome, platform)) return { status: 'invalid' };
+      frames.push({ dir: nextMissing, viaSymlink: false });
+      continue;
+    }
+    const isLeaf = isLeafRemaining(pending);
+    if (isLeaf && options.forbidDirectParentSymlink === true && top.viaSymlink) {
+      return { status: 'invalid' };
+    }
+    const next = path.join(top.dir, seg);
+    if (!isOutsideCodexHome(next, codexHome, platform)) return { status: 'invalid' };
+    const stRes = lstatSafeSync(next);
+    if (!stRes.ok) return { status: 'invalid' };
+    if (stRes.stat === null) {
+      if (hasRemainingParentToken(pending)) return { status: 'invalid' };
+      missing = true;
+      frames.push({ dir: next, viaSymlink: false });
+      continue;
+    }
+    if (stRes.stat.isSymbolicLink()) {
+      symlinkHops += 1;
+      if (symlinkHops > MAX_SYMLINK_HOPS) return { status: 'invalid' };
+      if (canonicalForbidRoots.some((rootDir) => isSameOrDescendantPath(rootDir, top.dir, platform))) {
+        return { status: 'invalid' };
+      }
+      if (options.forbidLeafSymlink === true && isLeaf) return { status: 'invalid' };
+      const rawLinkTarget = readlinkSafeSync(next);
+      if (rawLinkTarget === null) return { status: 'invalid' };
+      const fallbackRoot = platform === 'win32' ? path.parse(top.dir).root || path.sep : '/';
+      const parsedTarget = splitAbsoluteRawPath(rawLinkTarget, platform, fallbackRoot);
+      if (parsedTarget === null) return { status: 'invalid' };
+      options.observedLinks?.set(next, rawLinkTarget);
+      if (parsedTarget.isAbsolute) {
+        frames.length = 0;
+        frames.push({ dir: parsedTarget.startDir, viaSymlink: false });
+      }
+      pending.push({ kind: 'markViaSymlink' });
+      pushSegmentsReversed(pending, parsedTarget.segments);
+      continue;
+    }
+    frames.push({ dir: next, viaSymlink: false });
+  }
+
+  const finalPath = frames[frames.length - 1]!.dir;
+  if (missing) {
+    if (!isOutsideCodexHome(realpathExistingPrefixSync(finalPath), codexHome, platform)) return { status: 'invalid' };
+    return { status: 'missing', resolvedPath: finalPath };
+  }
+  if (!isOutsideCodexHome(finalPath, codexHome, platform)) return { status: 'invalid' };
+  const finalStat = lstatSafeSync(finalPath);
+  if (!finalStat.ok || finalStat.stat === null) return { status: 'invalid' };
+  return { status: 'exists', realPath: finalPath, stat: finalStat.stat };
 }
 
 export function assertInsideHudRoot(

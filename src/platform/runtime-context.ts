@@ -29,17 +29,49 @@ export interface HudHomePaths {
   readonly cacheDir: string;
 }
 
+export function getEnvValue(
+  env: Readonly<Record<string, string | undefined>>,
+  targetKey: string,
+  platform: NodeJS.Platform,
+): string | undefined {
+  const direct = env[targetKey];
+  if (direct !== undefined || platform !== 'win32') return direct;
+  const target = targetKey.toUpperCase();
+  for (const [key, val] of Object.entries(env)) {
+    if (key.toUpperCase() === target) return val;
+  }
+  return undefined;
+}
+
+export function resolveEffectiveHome(
+  env: Readonly<Record<string, string | undefined>>,
+  fallbackHomedir: string,
+  platform: NodeJS.Platform,
+): string {
+  const envHome = nonEmptyStr(getEnvValue(env, 'HOME', platform));
+  if (envHome !== undefined) return envHome;
+  if (platform === 'win32') {
+    const userProfile = nonEmptyStr(getEnvValue(env, 'USERPROFILE', platform));
+    if (userProfile !== undefined) return userProfile;
+    const drive = nonEmptyStr(getEnvValue(env, 'HOMEDRIVE', platform));
+    const homePath = nonEmptyStr(getEnvValue(env, 'HOMEPATH', platform));
+    if (drive !== undefined && homePath !== undefined) return `${drive}${homePath}`;
+  }
+  return fallbackHomedir;
+}
+
 function resolveHomeDir(env: Readonly<Record<string, string | undefined>>, fallback: string): string {
   return nonEmptyStr(env.HOME) ?? nonEmptyStr(env.USERPROFILE) ?? fallback;
 }
 
 export function createRuntimeContext(overrides: Partial<RuntimeContext> = {}): RuntimeContext {
   const env = overrides.env ?? process.env;
+  const platform = overrides.platform ?? process.platform;
   const fallbackHome = overrides.homedir ?? os.homedir();
   const homedir = overrides.homedir ?? resolveHomeDir(env, fallbackHome);
   return {
     env,
-    platform: overrides.platform ?? process.platform,
+    platform,
     homedir,
     tmpdir: overrides.tmpdir ?? os.tmpdir(),
     cwd: overrides.cwd ?? process.cwd(),

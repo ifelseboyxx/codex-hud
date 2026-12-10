@@ -8,16 +8,37 @@ import { it, type TestContext } from 'node:test';
 import { countBufferLines, countUntrackedLines, unquoteGitPath } from '../git-untracked.ts';
 import { collectGitState, collectGitStateAsync } from '../git.ts';
 
-const GIT_FIXTURE_TIMEOUT_MS = 1_000;
+const GIT_FIXTURE_TIMEOUT_MS = 5_000;
+const NULL_DEVICE = process.platform === 'win32' ? 'NUL' : '/dev/null';
 
 function createGitFixture(test: TestContext) {
-  const cwd = mkdtempSync(path.join(os.tmpdir(), 'codex-hud-git-'));
-  test.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const env = { ...process.env, HOME: cwd, USERPROFILE: cwd, GIT_CONFIG_NOSYSTEM: '1' };
+  const root = mkdtempSync(path.join(os.tmpdir(), 'codex-hud-git-'));
+  test.after(() => rmSync(root, { recursive: true, force: true }));
+  const cwd = path.join(root, 'repo');
+  const home = path.join(root, 'home');
+  const xdg = path.join(root, 'xdg');
+  mkdirSync(cwd, { recursive: true });
+  mkdirSync(home, { recursive: true });
+  mkdirSync(xdg, { recursive: true });
+  const env = {
+    ...process.env,
+    HOME: home,
+    USERPROFILE: home,
+    XDG_CONFIG_HOME: xdg,
+    GIT_CONFIG_GLOBAL: NULL_DEVICE,
+    GIT_CONFIG_NOSYSTEM: '1',
+  };
   const run = (...args: string[]): string =>
     execFileSync('git', args, { cwd, env, encoding: 'utf8', timeout: GIT_FIXTURE_TIMEOUT_MS }).trim();
   run('init', '--quiet', '--initial-branch=main', '--template=');
-  const ctx = { env, homedir: cwd, platform: process.platform, nowMs: Date.now, tmpdir: os.tmpdir() };
+  const ctx = {
+    env,
+    homedir: home,
+    platform: process.platform,
+    nowMs: Date.now,
+    tmpdir: os.tmpdir(),
+    gitTimeoutMs: GIT_FIXTURE_TIMEOUT_MS,
+  };
   return { cwd, ctx, run };
 }
 

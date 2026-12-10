@@ -2,7 +2,7 @@ import path from 'node:path';
 
 import { isSameOrDescendantPath, toComparePath } from '../domain/path-policy.ts';
 import { lstatIfPresentSync, readRegularBufferBoundedSync } from '../platform/atomic-fs.ts';
-import { realpathStrictSync } from '../platform/safe-path.ts';
+import { isOutsideCodexHome, realpathStrictSync } from '../platform/safe-path.ts';
 
 const MAX_UNTRACKED_ENTRIES = 200;
 const MAX_UNTRACKED_FILES = 50;
@@ -72,10 +72,16 @@ export function countBufferLines(buf: Buffer): number {
   return buf[buf.length - 1] === 0x0a ? lines : lines + 1;
 }
 
-export function countUntrackedLines(repoRoot: string, relPaths: readonly string[], platform: NodeJS.Platform): number {
+export function countUntrackedLines(
+  repoRoot: string,
+  relPaths: readonly string[],
+  platform: NodeJS.Platform,
+  codexHome?: string,
+): number {
   if (relPaths.length === 0) return 0;
   const realRoot = realpathStrictSync(path.resolve(repoRoot));
   if (realRoot === null) return 0;
+  if (codexHome !== undefined && !isOutsideCodexHome(realRoot, codexHome, platform)) return 0;
   const compareRoot = toComparePath(realRoot, platform);
 
   let entriesInspected = 0;
@@ -97,6 +103,7 @@ export function countUntrackedLines(repoRoot: string, relPaths: readonly string[
     if (parentReal === null || !isSameOrDescendantPath(realRoot, parentReal, platform)) continue;
 
     const canonicalTarget = path.join(parentReal, path.basename(candidate));
+    if (codexHome !== undefined && !isOutsideCodexHome(canonicalTarget, codexHome, platform)) continue;
     let stat;
     try {
       stat = lstatIfPresentSync(canonicalTarget);

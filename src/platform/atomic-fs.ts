@@ -55,7 +55,7 @@ export interface HudWriteBoundary {
   readonly maxBytes?: number;
 }
 
-function decodeStrictUtf8(buf: Uint8Array): string {
+export function decodeStrictUtf8(buf: Uint8Array): string {
   return STRICT_UTF8_DECODER.decode(buf);
 }
 
