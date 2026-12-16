@@ -170,7 +170,11 @@ void it('resolves ~/ excludes paths against effective HOME', () => {
       '/fallback',
       'darwin',
     ),
-    path.join('/home/bob', '.gitignore'),
+    path.posix.join('/home/bob', '.gitignore'),
+  );
+  assert.equal(
+    resolveExcludesPath('~\\.gitignore', 'C:\\repo', { USERPROFILE: 'C:\\Users\\bob' }, 'C:\\fallback', 'win32'),
+    path.win32.join('C:\\Users\\bob', '.gitignore'),
   );
 });
 
@@ -181,15 +185,15 @@ void it('resolves default XDG ignore path from XDG_CONFIG_HOME or ~/.config fall
       '/fallback',
       'darwin',
     ),
-    path.join('/custom/xdg', 'git', 'ignore'),
+    path.posix.join('/custom/xdg', 'git', 'ignore'),
   );
   assert.equal(
     resolveDefaultXdgIgnorePath({ HOME: '/home/bob', USERPROFILE: '/home/bob' }, '/fallback', 'darwin'),
-    path.join('/home/bob', '.config', 'git', 'ignore'),
+    path.posix.join('/home/bob', '.config', 'git', 'ignore'),
   );
   assert.equal(
     resolveDefaultXdgIgnorePath({ home: '/wrong/case', xdg_config_home: '/wrong/xdg' }, '/fallback', 'darwin'),
-    path.join('/fallback', '.config', 'git', 'ignore'),
+    path.posix.join('/fallback', '.config', 'git', 'ignore'),
   );
   assert.equal(
     resolveDefaultXdgIgnorePath(

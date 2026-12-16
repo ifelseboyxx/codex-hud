@@ -17,7 +17,7 @@ void it('blocks line-continuation section spoofing in local .git/config [include
   // Positive control: normal repo collects cleanly across all tested entries before spoofed continuation.
   const baselineCtx = makeCtx({ CODEX_HOME: codexHome });
   assert.equal(collectGitState(cwd, baselineCtx)?.branch, 'main');
-  assert.equal(resolveGitRepoRoot(cwd, baselineCtx), realpathSync(cwd));
+  assert.equal(resolveGitRepoRoot(cwd, baselineCtx), realpathSync.native(cwd));
 
   writeFileSync(
     path.join(cwd, '.git', 'config'),
@@ -49,7 +49,7 @@ void it('blocks lexical symlink/.. collapse in local .git/config [include]', (te
   // Positive control: normal repo collects cleanly across all tested entries before adding symlink/.. traversal.
   const baselineCtx = makeCtx({ CODEX_HOME: codexHome });
   assert.equal(collectGitState(cwd, baselineCtx)?.branch, 'main');
-  assert.equal(resolveGitRepoRoot(cwd, baselineCtx), realpathSync(cwd));
+  assert.equal(resolveGitRepoRoot(cwd, baselineCtx), realpathSync.native(cwd));
 
   symlinkSync(codexSub, path.join(cwd, '.git', 'link'));
   writeFileSync(
@@ -74,7 +74,7 @@ void it('blocks core.worktree redirecting into Codex Home or parent directory', 
   const baselineCtx = makeCtx({ CODEX_HOME: codexHome });
   assert.equal(collectGitState(cwd, baselineCtx)?.dirty, false);
   assert.equal((await collectGitStateAsync(cwd, makeCtx({ CODEX_HOME: codexHome })))?.dirty, false);
-  assert.equal(resolveGitRepoRoot(cwd, baselineCtx), realpathSync(cwd));
+  assert.equal(resolveGitRepoRoot(cwd, baselineCtx), realpathSync.native(cwd));
 
   writeFileSync(
     path.join(cwd, '.git', 'config'),
@@ -123,7 +123,7 @@ void it('blocks host gitconfig sources referencing Codex Home before spawning gi
     (await collectGitStateAsync(cwd, makeCtx({ CODEX_HOME: codexHome, GIT_CONFIG_GLOBAL: undefined })))?.branch,
     'main',
   );
-  assert.equal(resolveGitRepoRoot(cwd, safeCtx), realpathSync(cwd));
+  assert.equal(resolveGitRepoRoot(cwd, safeCtx), realpathSync.native(cwd));
 
   // Direct GIT_CONFIG_GLOBAL into Codex Home fails closed.
   const directGlobalCtx = makeCtx({ CODEX_HOME: codexHome, GIT_CONFIG_GLOBAL: codexFile });
@@ -240,7 +240,7 @@ void it('fails closed on EACCES included config without throwing', async (test) 
   // Positive control: readable included config succeeds across sync, async, and root resolution.
   assert.equal(collectGitState(cwd, makeCtx())?.branch, 'main');
   assert.equal((await collectGitStateAsync(cwd, makeCtx()))?.branch, 'main');
-  assert.equal(resolveGitRepoRoot(cwd, makeCtx()), realpathSync(cwd));
+  assert.equal(resolveGitRepoRoot(cwd, makeCtx()), realpathSync.native(cwd));
 
   chmodSync(restrictedDir, 0o000);
   try {

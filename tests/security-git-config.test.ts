@@ -182,7 +182,7 @@ void it('blocks repo-local .git/config [include] targeting Codex Home without re
   assert.equal(baseline?.branch, 'main');
   assert.equal(baseline?.changedFiles, 1);
   assert.equal((await collectGitStateAsync(cwd, makeCtx({ CODEX_HOME: codexHome })))?.changedFiles, 1);
-  assert.equal(resolveGitRepoRoot(cwd, baselineCtx), realpathSync(cwd));
+  assert.equal(resolveGitRepoRoot(cwd, baselineCtx), realpathSync.native(cwd));
 
   writeFileSync(
     path.join(cwd, '.git', 'config'),
@@ -244,7 +244,7 @@ void it('refuses implicit bare repository discovery before reading bare config [
   writeFileSync(codexToml, 'model = "o3"\n[mcp_servers.demo]\ncommand = "node"\n');
 
   // Positive control: normal worktree repo still resolves cleanly.
-  assert.equal(resolveGitRepoRoot(cwd, makeCtx({ CODEX_HOME: codexHome })), realpathSync(cwd));
+  assert.equal(resolveGitRepoRoot(cwd, makeCtx({ CODEX_HOME: codexHome })), realpathSync.native(cwd));
 
   const bareDir = path.join(root, 'bare-repo');
   mkdirSync(bareDir, { recursive: true });

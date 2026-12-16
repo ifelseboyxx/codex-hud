@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { it } from 'node:test';
 
@@ -8,7 +18,7 @@ import { validateDiscoveredRepositoryPaths } from '../src/collectors/git-env.ts'
 import { collectGitState, collectGitStateAsync, resolveGitRepoRoot } from '../src/collectors/git.ts';
 import { extractGitConfigDirectives } from '../src/domain/git-config-parser.ts';
 import { preflightGitConfig, preflightGitConfigAsync } from '../src/platform/git-config-preflight.ts';
-import { resolveStepByStepPath } from '../src/platform/safe-path.ts';
+import { realpathExistingPrefixSync, realpathStrictSync, resolveStepByStepPath } from '../src/platform/safe-path.ts';
 import { createRepoFixture, GIT_FIXTURE_TIMEOUT_MS, NULL_DEVICE } from './lib/git-config-fixture.ts';
 
 void it('resolves relative includes from symlinked host configs against open-path dir, not realpath dir', async (test) => {
@@ -36,7 +46,7 @@ void it('resolves relative includes from symlinked host configs against open-pat
     (await collectGitStateAsync(cwd, makeCtx({ CODEX_HOME: codexHome, GIT_CONFIG_GLOBAL: aliasCfg })))?.branch,
     'main',
   );
-  assert.equal(resolveGitRepoRoot(cwd, okCtx), realpathSync(cwd));
+  assert.equal(resolveGitRepoRoot(cwd, okCtx), realpathSync.native(cwd));
 
   // Attack: symlink open-path sibling targets Codex Home while realpath sibling stays harmless.
   rmSync(path.join(linkDir, 'child.cfg'));
@@ -105,7 +115,7 @@ void it('parses valid Git line continuations in include.path and core.worktree w
   );
   const ctx = makeCtx({ GIT_CONFIG_GLOBAL: undefined });
   assert.equal(collectGitState(cwd, ctx)?.branch, 'main');
-  assert.equal(resolveGitRepoRoot(cwd, ctx), realpathSync(cwd));
+  assert.equal(resolveGitRepoRoot(cwd, ctx), realpathSync.native(cwd));
 });
 
 void it('skips non-executable git decoys on PATH and binds deterministic system config env', (test) => {
@@ -144,7 +154,7 @@ void it('validates linked worktree identity and rejects gitDir/commonDir mismatc
   assert.equal(pre.status, 'ok');
   assert.equal(pre.verifyIdentities(), true);
   assert.equal(collectGitState(subDir, ctx)?.branch, 'wt-branch');
-  assert.equal(resolveGitRepoRoot(subDir, ctx), realpathSync(linked));
+  assert.equal(resolveGitRepoRoot(subDir, ctx), realpathSync.native(linked));
 
   // Creating a missing .git inside nested subdir after preflight invalidates recorded missingPaths.
   writeFileSync(path.join(subDir, '.git'), 'gitdir: /nonexistent\n');
@@ -164,7 +174,7 @@ void it('validates linked worktree identity and rejects gitDir/commonDir mismatc
   assert.notEqual(
     validateDiscoveredRepositoryPaths(
       validDiscovered,
-      realpathSync(subDir),
+      realpathSync.native(subDir),
       { worktree: pre.locatedWorktree, gitDir: pre.locatedGitDir, commonDir: pre.locatedCommonDir },
       codexHome,
       process.platform,
@@ -173,8 +183,8 @@ void it('validates linked worktree identity and rejects gitDir/commonDir mismatc
   );
   assert.equal(
     validateDiscoveredRepositoryPaths(
-      { ...validDiscovered, gitDir: realpathSync(path.join(cwd, '.git')) },
-      realpathSync(subDir),
+      { ...validDiscovered, gitDir: realpathSync.native(path.join(cwd, '.git')) },
+      realpathSync.native(subDir),
       { worktree: pre.locatedWorktree, gitDir: pre.locatedGitDir, commonDir: pre.locatedCommonDir },
       codexHome,
       process.platform,
@@ -213,4 +223,94 @@ void it('cancels async preflight cleanly when AbortSignal fires mid-traversal', 
     }).trim(),
     'true',
   );
+});
+
+void it('canonicalizes non-symlink path aliases without breaking git collection or forbidSymlinkRoots', async (test) => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'codex-hud-alias-'));
+  test.after(() => rmSync(root, { recursive: true, force: true }));
+  const realDir = path.join(root, 'RunnerAdmin', 'Repo');
+  const aliasDir = path.join(root, 'runneradmin', 'repo');
+  const home = path.join(root, 'home');
+  const codexHome = path.join(home, '.codex');
+  const isoTmp = path.join(root, 'iso-tmp');
+  mkdirSync(realDir, { recursive: true });
+  mkdirSync(codexHome, { recursive: true });
+  mkdirSync(isoTmp, { recursive: true });
+
+  let isNonSymlinkAlias = false;
+  try {
+    const realSt = lstatSync(realDir, { bigint: true });
+    const aliasSt = lstatSync(aliasDir, { bigint: true });
+    isNonSymlinkAlias = !aliasSt.isSymbolicLink() && realSt.dev === aliasSt.dev && realSt.ino === aliasSt.ino;
+  } catch {
+    isNonSymlinkAlias = false;
+  }
+  if (!isNonSymlinkAlias) return;
+
+  const gitEnv = {
+    ...process.env,
+    HOME: home,
+    USERPROFILE: home,
+    CODEX_HOME: codexHome,
+    GIT_CONFIG_GLOBAL: NULL_DEVICE,
+    GIT_CONFIG_NOSYSTEM: '1',
+  };
+  const runGit = (...args: string[]): string =>
+    execFileSync('git', args, { cwd: realDir, env: gitEnv, encoding: 'utf8', timeout: GIT_FIXTURE_TIMEOUT_MS }).trim();
+  runGit('init', '--quiet', '--initial-branch=main', '--template=');
+  writeFileSync(path.join(realDir, 'base.txt'), 'base\n');
+  runGit('add', '--', 'base.txt');
+  const baseCommit = runGit(
+    '-c',
+    'user.name=Git Fixture',
+    '-c',
+    'user.email=git@example.invalid',
+    'commit-tree',
+    runGit('write-tree'),
+    '-m',
+    'Baseline',
+  );
+  runGit('update-ref', 'HEAD', baseCommit);
+
+  const expectedCanonical = realpathSync.native(realDir);
+  assert.equal(realpathStrictSync(aliasDir), expectedCanonical);
+  assert.equal(
+    realpathExistingPrefixSync(path.join(aliasDir, 'future', 'leaf.txt')),
+    path.join(expectedCanonical, 'future', 'leaf.txt'),
+  );
+
+  const walkedBase = resolveStepByStepPath(aliasDir, 'base.txt', { codexHome, platform: process.platform });
+  assert.equal(walkedBase.status, 'exists');
+  assert.equal(walkedBase.realPath, path.join(expectedCanonical, 'base.txt'));
+
+  const ctx = {
+    env: gitEnv,
+    homedir: home,
+    platform: process.platform,
+    nowMs: () => 1_780_000_000_000,
+    tmpdir: isoTmp,
+    gitTimeoutMs: GIT_FIXTURE_TIMEOUT_MS,
+  };
+  assert.equal(resolveGitRepoRoot(aliasDir, ctx), expectedCanonical);
+  assert.equal(collectGitState(aliasDir, ctx)?.branch, 'main');
+  assert.equal((await collectGitStateAsync(aliasDir, { ...ctx, nowMs: () => 1_780_000_010_000 }))?.branch, 'main');
+
+  if (process.platform !== 'win32') {
+    const outsideFile = path.join(root, 'outside.cfg');
+    writeFileSync(outsideFile, '[core]\n\tautocrlf = false\n');
+    symlinkSync(outsideFile, path.join(realDir, 'link.cfg'));
+
+    // Positive control: symlink resolves when forbidSymlinkRoots is not set.
+    const allowedWalk = resolveStepByStepPath(aliasDir, 'link.cfg', { codexHome, platform: process.platform });
+    assert.equal(allowedWalk.status, 'exists');
+    assert.equal(allowedWalk.realPath, realpathSync.native(outsideFile));
+
+    // Accessing the symlink via a non-symlink alias path must still trigger forbidSymlinkRoots.
+    const blockedWalk = resolveStepByStepPath(aliasDir, 'link.cfg', {
+      codexHome,
+      platform: process.platform,
+      forbidSymlinkRoots: [realDir],
+    });
+    assert.equal(blockedWalk.status, 'invalid');
+  }
 });

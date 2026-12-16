@@ -68,7 +68,7 @@ void it('honors global [includeIf "gitdir:..."] core.excludesfile', (test) => {
   const { cwd, home, run, makeCtx } = createRepoFixture(test);
   const includedConfig = path.join(home, '.gitconfig-work');
   const includedIgnore = path.join(home, '.gitignore-work');
-  const repoPosix = `${realpathSync(cwd).replace(/\\/g, '/')}/`;
+  const repoPosix = `${realpathSync.native(cwd).replace(/\\/g, '/')}/`;
   writeFileSync(includedIgnore, 'work-only.local\n');
   run('config', '--file', includedConfig, 'core.excludesfile', includedIgnore.replace(/\\/g, '/'));
   writeFileSync(
@@ -137,7 +137,9 @@ void it('expands Git native %(prefix)/ core.excludesfile paths before validation
   )
     .trim()
     .replace(/[/\\]x$/, '');
-  const relFromPrefix = path.relative(realpathSync(gitPrefix), realpathSync(tempIgnore)).replace(/\\/g, '/');
+  const relFromPrefix = path
+    .relative(realpathSync.native(gitPrefix), realpathSync.native(tempIgnore))
+    .replace(/\\/g, '/');
   if (!path.isAbsolute(relFromPrefix)) {
     run('config', '--file', globalConfig, 'core.excludesfile', `%(prefix)/${relFromPrefix}`);
     assert.equal(collectGitState(cwd, makeCtx({ GIT_CONFIG_GLOBAL: undefined }))?.dirty, false);
@@ -156,7 +158,7 @@ void it('expands Git native ~user/ core.excludesfile paths without shadowing fro
   // Positive control: without global excludesfile, tilde-check.txt is untracked.
   assert.equal(collectGitState(cwd, makeCtx({ GIT_CONFIG_GLOBAL: NULL_DEVICE }))?.changedFiles, 1);
 
-  const relFromUserHome = path.relative(userInfo.homedir, realpathSync(tempIgnore)).replace(/\\/g, '/');
+  const relFromUserHome = path.relative(userInfo.homedir, realpathSync.native(tempIgnore)).replace(/\\/g, '/');
   if (!path.isAbsolute(relFromUserHome)) {
     run('config', '--file', globalConfig, 'core.excludesfile', `~${userInfo.username}/${relFromUserHome}`);
     assert.equal(collectGitState(cwd, makeCtx({ GIT_CONFIG_GLOBAL: undefined }))?.dirty, false);
@@ -298,7 +300,7 @@ void it('never runs global or private-tmpdir includeIf filter commands with requ
   });
   assert.equal(existsSync(liveMarker), true);
 
-  const isoTmpPosix = `${realpathSync(isoTmp).replace(/\\/g, '/')}/`;
+  const isoTmpPosix = `${realpathSync.native(isoTmp).replace(/\\/g, '/')}/`;
   run(
     'config',
     '--file',

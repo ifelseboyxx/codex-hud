@@ -293,7 +293,7 @@ void describe('collectors/session-resolver: Codex 0.172.0 state_*.sqlite session
       });
 
       // Positive control: resolveGitRepoRoot resolves subDir to repoDir with explicit timeout, while rejecting evilRepoDir.
-      assert.equal(resolveGitRepoRoot(subDir, { ...ctx, gitTimeoutMs: 5_000 }), realpathSync(repoDir));
+      assert.equal(resolveGitRepoRoot(subDir, { ...ctx, gitTimeoutMs: 5_000 }), realpathSync.native(repoDir));
       assert.equal(resolveGitRepoRoot(evilRepoDir, { ...ctx, gitTimeoutMs: 5_000 }), null);
 
       const realResolved = resolveTargetCodexSession(ctx, { targetCwd: subDir, includeSqliteFallback: false });

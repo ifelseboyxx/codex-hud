@@ -2,7 +2,12 @@ import { lstatSync, readlinkSync, realpathSync, statSync, type Stats } from 'nod
 import path from 'node:path';
 
 import { getErrCode } from '../domain/guards.ts';
-import { isAllowedCodexRelativePath, isSameOrDescendantPath, toPosixPath } from '../domain/path-policy.ts';
+import {
+  isAllowedCodexRelativePath,
+  isSameOrDescendantPath,
+  toComparePath,
+  toPosixPath,
+} from '../domain/path-policy.ts';
 import { hasC0C1ControlChars } from '../domain/text.ts';
 
 function isSameOrDescendantByFileId(parentDir: string, targetPath: string): boolean {
@@ -26,9 +31,14 @@ function isSameOrDescendantByFileId(parentDir: string, targetPath: string): bool
   }
 }
 
+function realpathNativeSync(targetPath: string): string {
+  // OS realpath (GetFinalPathNameByHandleW / realpath(3)) expands non-symlink aliases like Windows 8.3 names to match Git.
+  return typeof realpathSync.native === 'function' ? realpathSync.native(targetPath) : realpathSync(targetPath);
+}
+
 export function realpathStrictSync(targetPath: string): string | null {
   try {
-    return realpathSync(targetPath);
+    return realpathNativeSync(targetPath);
   } catch {
     return null;
   }
@@ -40,7 +50,7 @@ export function realpathExistingPrefixSync(targetPath: string): string {
   let cur = resolved;
   while (true) {
     try {
-      const real = realpathSync(cur);
+      const real = realpathNativeSync(cur);
       return tail.length > 0 ? path.join(real, ...tail) : real;
     } catch {
       const parent = path.dirname(cur);
@@ -187,16 +197,53 @@ function splitInitialRawPath(
   baseDir: string,
   rawPath: string,
   platform: NodeJS.Platform,
-): { readonly startDir: string; readonly segments: readonly string[] } | null {
+): { readonly startDir: string; readonly segments: readonly string[]; readonly isRoot: boolean } | null {
   const baseRoot = platform === 'win32' ? path.parse(baseDir).root || path.sep : '/';
   const direct = splitAbsoluteRawPath(rawPath, platform, baseRoot);
   if (direct === null) return null;
-  if (direct.isAbsolute) return { startDir: direct.startDir, segments: direct.segments };
+  if (direct.isAbsolute) return { startDir: direct.startDir, segments: direct.segments, isRoot: true };
   const baseParsed = splitAbsoluteRawPath(baseDir, platform, baseRoot);
   if (baseParsed !== null && baseParsed.isAbsolute) {
-    return { startDir: baseParsed.startDir, segments: [...baseParsed.segments, ...direct.segments] };
+    return { startDir: baseParsed.startDir, segments: [...baseParsed.segments, ...direct.segments], isRoot: true };
   }
-  return { startDir: baseDir, segments: direct.segments };
+  return { startDir: baseDir, segments: direct.segments, isRoot: false };
+}
+
+function canonicalizeRootStartDir(
+  startDir: string,
+  isRoot: boolean,
+  codexHome: string,
+  platform: NodeJS.Platform,
+): string | null {
+  if (!isRoot) return startDir;
+  const canonical = realpathStrictSync(startDir);
+  if (canonical === null) return startDir;
+  if (canonical !== startDir && !isOutsideCodexHome(canonical, codexHome, platform)) return null;
+  return canonical;
+}
+
+function canonicalizeNonSymlinkStep(
+  parentDir: string,
+  nextPath: string,
+  observedStat: Stats,
+  codexHome: string,
+  platform: NodeJS.Platform,
+): string | null {
+  const canonicalNext = realpathStrictSync(nextPath);
+  if (canonicalNext === null) return null;
+  if (canonicalNext === nextPath) return nextPath;
+  if (!isOutsideCodexHome(canonicalNext, codexHome, platform)) return null;
+  if (toComparePath(path.dirname(canonicalNext), platform) !== toComparePath(parentDir, platform)) return null;
+  try {
+    const nextBig = lstatSync(nextPath, { bigint: true });
+    const canonBig = lstatSync(canonicalNext, { bigint: true });
+    if (nextBig.isSymbolicLink() || canonBig.isSymbolicLink()) return null;
+    if (nextBig.dev !== canonBig.dev || nextBig.ino !== canonBig.ino) return null;
+    if (Number(nextBig.dev) !== observedStat.dev || Number(nextBig.ino) !== observedStat.ino) return null;
+    return canonicalNext;
+  } catch {
+    return null;
+  }
 }
 
 export function resolveStepByStepPath(
@@ -208,6 +255,8 @@ export function resolveStepByStepPath(
   if (signal?.aborted) return { status: 'invalid' };
   const split = splitInitialRawPath(baseDir, rawPath, platform);
   if (split === null) return { status: 'invalid' };
+  const initialDir = canonicalizeRootStartDir(split.startDir, split.isRoot, codexHome, platform);
+  if (initialDir === null) return { status: 'invalid' };
 
   const canonicalForbidRoots: string[] = [];
   for (const rootDir of options.forbidSymlinkRoots ?? []) {
@@ -217,7 +266,7 @@ export function resolveStepByStepPath(
   }
 
   const frames: Array<{ readonly dir: string; readonly viaSymlink: boolean }> = [
-    { dir: split.startDir, viaSymlink: false },
+    { dir: initialDir, viaSymlink: false },
   ];
   const pending: WalkToken[] = [];
   pushSegmentsReversed(pending, split.segments);
@@ -286,14 +335,18 @@ export function resolveStepByStepPath(
       if (parsedTarget === null) return { status: 'invalid' };
       options.observedLinks?.set(next, rawLinkTarget);
       if (parsedTarget.isAbsolute) {
+        const targetStart = canonicalizeRootStartDir(parsedTarget.startDir, true, codexHome, platform);
+        if (targetStart === null) return { status: 'invalid' };
         frames.length = 0;
-        frames.push({ dir: parsedTarget.startDir, viaSymlink: false });
+        frames.push({ dir: targetStart, viaSymlink: false });
       }
       pending.push({ kind: 'markViaSymlink' });
       pushSegmentsReversed(pending, parsedTarget.segments);
       continue;
     }
-    frames.push({ dir: next, viaSymlink: false });
+    const canonicalNext = canonicalizeNonSymlinkStep(top.dir, next, stRes.stat, codexHome, platform);
+    if (canonicalNext === null) return { status: 'invalid' };
+    frames.push({ dir: canonicalNext, viaSymlink: false });
   }
 
   const finalPath = frames[frames.length - 1]!.dir;
@@ -354,7 +407,7 @@ export function resolveSafeCodexReadPath(
 
   let canonicalCodex: string;
   try {
-    canonicalCodex = realpathSync(codexHome);
+    canonicalCodex = realpathNativeSync(codexHome);
   } catch {
     return null;
   }
@@ -384,7 +437,7 @@ export function resolveSafeCodexReadPath(
   }
 
   try {
-    const realTarget = realpathSync(candidate);
+    const realTarget = realpathNativeSync(candidate);
     if (!isSameOrDescendantPath(canonicalCodex, realTarget, platform)) return null;
     return realTarget;
   } catch {
@@ -401,7 +454,7 @@ export function createWorkspaceRegularFileChecker(
   }
   let realWs: string;
   try {
-    realWs = realpathSync(workspace);
+    realWs = realpathNativeSync(workspace);
   } catch {
     return () => false;
   }
@@ -413,7 +466,7 @@ export function createWorkspaceRegularFileChecker(
     try {
       const st = lstatSync(absPath);
       if (!st.isSymbolicLink() && st.isFile()) {
-        const realFile = realpathSync(absPath);
+        const realFile = realpathNativeSync(absPath);
         ok = isSameOrDescendantPath(realWs, realFile, platform);
       }
     } catch {
