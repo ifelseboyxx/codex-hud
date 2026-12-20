@@ -343,7 +343,9 @@ export function listRecentCodexSessions(
     .filter((s) => !s.isSubagent)
     .sort((a, b) => {
       if (a.isLocked !== b.isLocked) return a.isLocked ? -1 : 1;
-      return b.updatedAtMs - a.updatedAtMs;
+      const updatedDelta = b.updatedAtMs - a.updatedAtMs;
+      if (updatedDelta !== 0) return updatedDelta;
+      return (b.createdAtMs ?? 0) - (a.createdAtMs ?? 0);
     });
 }
 

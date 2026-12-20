@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.8.5] - 2026-12-20
+
+### Fixed
+
+- **session resolver**: use rollout start timestamps to break equal filesystem `mtime` ties, keeping fallback session selection deterministic across filesystems with coarse timestamp resolution.
+
 ## [v0.8.4] - 2026-12-20
 
 ### Fixed
