@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.8.3] - 2026-12-20
+
+### Fixed
+
+- **test**: suppress Node's expected `ExperimentalWarning` for `node:sqlite` on supported Node 24 runtimes so the zero-warning verification suite can pass without hiding other diagnostics.
+
 ## [v0.8.2] - 2026-12-20
 
 ### Fixed
