@@ -7,6 +7,8 @@
 **A zero-credential live terminal HUD and native MCP Statusline Provider for OpenAI Codex CLI.**<br>
 Live model capsule, folder + Git status, session duration (`◷`), decode `token/s` / TTFT / Cache%, 10-cell Context bar, 5h/7d quota countdown + depletion pace (`~0% ETA`), and active skills, external MCP servers &amp; subagents — zero network, zero runtime dependencies.
 
+This is the native statusline HUD for OpenAI Codex CLI. It installs through the official Codex plugin marketplace, uses zero credentials and zero runtime network calls, and is not a Claude Code plugin.
+
 [![CI](https://github.com/ifelseboyxx/codex-hud/actions/workflows/ci.yml/badge.svg)](https://github.com/ifelseboyxx/codex-hud/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Platform: macOS · Linux · Windows](https://img.shields.io/badge/platform-macOS%20%C2%B7%20Linux%20%C2%B7%20Windows-lightgrey.svg)

@@ -7,6 +7,8 @@
 **面向 OpenAI Codex CLI 的零凭据实时终端 HUD 与官方原生 MCP Statusline Provider。**<br>
 实时展示模型胶囊、目录与 Git 状态、会话耗时（`◷`）、解码 `token/s` / TTFT / Cache%、10 格上下文进度条、5h/7d 配额倒计时与耗尽预测（`~0% ETA`）及已激活 Skills / 外部 MCP / 子代理——零网络，零运行时依赖。
 
+这是面向 OpenAI Codex CLI 的原生状态栏 HUD。它通过官方 Codex 插件市场安装，零凭据、零运行时联网，不是 Claude Code 插件。
+
 [![CI](https://github.com/ifelseboyxx/codex-hud/actions/workflows/ci.yml/badge.svg)](https://github.com/ifelseboyxx/codex-hud/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Platform: macOS · Linux · Windows](https://img.shields.io/badge/platform-macOS%20%C2%B7%20Linux%20%C2%B7%20Windows-lightgrey.svg)

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.8.2] - 2026-12-20
+
+### Fixed
+
+- **platform**: canonicalize non-symlink path aliases with the native `realpath` implementation so Git and HUD path checks stay aligned on Windows.
+
+### Security
+
+- **security**: validate canonical roots, parent containment, and file identity while resolving safe paths through non-symlink aliases.
+
 ## [v0.8.1] - 2026-12-10
 
 ### Changed
