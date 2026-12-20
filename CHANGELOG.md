@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.8.4] - 2026-12-20
+
+### Fixed
+
+- **test**: use Node's specific `--disable-warning=ExperimentalWarning` flag for the supported `node:sqlite` runtime warning so other diagnostics remain visible in CI.
+- **verify**: ignore temporary `.codex-hud-staging-*` build directories during formatting checks so parallel build and verification steps do not race on generated bundles.
+
 ## [v0.8.3] - 2026-12-20
 
 ### Fixed
