@@ -1,0 +1,19 @@
+{
+  "mcpServers": {
+    "codex-hud": {
+      "command": "node",
+      "args": ["./dist/mcp-statusline.mjs"],
+      "cwd": ".",
+      "env_vars": [
+        "CODEX_HOME",
+        "XDG_CONFIG_HOME",
+        "XDG_CACHE_HOME",
+        "XDG_STATE_HOME",
+        "AGENT_PROGRESS_DIR",
+        "NO_COLOR",
+        "COLORTERM",
+        "TERM"
+      ]
+    }
+  }
+}
