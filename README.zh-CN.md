@@ -18,7 +18,7 @@
 
 [安装与升级](#安装与升级) · [显示效果](#显示效果) · [溢出检视](#溢出检视) · [配置与自定义](#配置与自定义) · [卸载](#卸载) · [English](README.md)
 
-<img src="assets/preview.svg" width="100%" alt="codex-hud 终端状态栏预览图，展示模型胶囊、目录与 Git 状态、会话耗时、token/s、TTFT、Cache%、10 格上下文进度条、5h/7d 配额倒计时与耗尽预测、Tools/Skills/MCP/Agents 与 tmux 伴随状态栏">
+<img src="assets/preview.svg" width="100%" alt="Codex HUD 原生底栏，展示模型、Git 变更、上下文、配额和两个外派任务的进度">
 <br>
 <sub>默认 <code>full</code> 预设与 <code>tmux --preset supplement</code> 伴随栏：身份与性能遥测、10 格上下文进度条、5h/7d 配额耗尽预测与活动明细</sub>
 
@@ -61,6 +61,15 @@ Agents: ◐ security_audit:reviewer (gpt-5.3-codex) | ✓ test_runner:verifier (
 - **用量（`usage`）** — 随占用变色的 10 格上下文进度条（`Context ███░░░░░░░ 34% (162k/475k)`）、5h/7d 剩余配额倒计时与超速耗尽预测（`5h: 76% left (3h15m) | 7d: 42% left (4d7h · ~0% 1d23h)`，已过期显示 `(reset)`，满额 `100%` 自动省略括号）及宿主上报的会话费用（支持离线美元/人民币换算）
 - **活动摘要（`activity`）** — 合并在第 3 行展示本会话实际激活的 Skills（含显式 `$skill` 与成功执行的 `rtk read`/shell 读 `SKILL.md`）、已成功挂载及调用中的外部 MCP（过滤 `codex_apps`/`codex_tui`/`codex_hud`/`node_repl`/`cua_repl` 内置命名空间）与子代理，统一左置状态图标（`◐` 运行中 / `✗` 失败 / `✓` 已加载/完成）并按实时关注权重排序（`运行+失败 -> 运行中 -> 失败 -> Skills -> MCPs -> Agents`），受 `maxItemsPerLine` 控制；底层内置工具明细保留在伴随 `tools` 行、关闭 `activity` 的独立预设（如 `agents`）以及 `watch` / `-p` / Markdown 中查看
 - **明细行（`tools`、`skills`、`mcps`、`agents`）** — 伴随 ANSI 模式下按宽度紧凑排布具体工具目标、显式（`$`）/隐式（`~`）/已加载 Skills、已挂载（`○`）与已调用（`◐`/`✓`/`✗`）MCP 以及子代理状态，溢出自动折叠为可点击 OSC 8 `+N more`
+
+### 外派任务
+
+别的工具为同一项目外派编码 Agent，并写出 [Agent Progress v1](docs/host-contracts.md#5-agent-progress-v1-dispatched-agent-jobs) 进度文件时，`codex-hud` 会实时显示其中最多 3 个任务，所有预设都生效，无需配置。原生底栏用它替换活动行，任务有多个时合成一行，`codex-hud bar` 与 `codex-hud watch` 则追加显示。派发结束 30 秒后自动消失。
+
+```text
+◐ Gemini Rewrite intro 03:42 · run pnpm test · 17 steps · 4s ago
+◌ Kimi Check facts 02:10 · read SOURCES.md · quiet 1m35s
+```
 
 ### 展示预设
 

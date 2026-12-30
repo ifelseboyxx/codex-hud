@@ -2,6 +2,7 @@ import { formatDurationMs, formatSessionElapsed } from '../../domain/telemetry.t
 import type { SnapshotViewModel } from '../../domain/view-model.ts';
 import { getAnsiPalette, renderProgressBar, truncateToWidth } from '../ansi.ts';
 import { formatInvokedTotal } from '../lines/activity.ts';
+import { renderAgentJobLines } from '../lines/agent-progress.ts';
 import {
   formatLocationPlain,
   formatModelPlain,
@@ -25,7 +26,7 @@ function renderRule(width: number, gray: string, reset: string): string {
   return `${gray}${'─'.repeat(Math.max(12, Math.min(width - 1, 96)))}${reset}`;
 }
 
-function renderSectionLines(vm: SnapshotViewModel, tab: InspectorTab): string[] {
+function renderSectionLines(vm: SnapshotViewModel, tab: InspectorTab, width: number): string[] {
   const p = getAnsiPalette(vm.config.resolvedColorMode);
   const lines: string[] = [];
   const hasActivity = vm.enabledLines.includes('activity');
@@ -33,6 +34,11 @@ function renderSectionLines(vm: SnapshotViewModel, tab: InspectorTab): string[] 
   const showSkills = tab === 'skills' || (tab === 'overview' && (hasActivity || vm.enabledLines.includes('skills')));
   const showMcps = tab === 'mcps' || (tab === 'overview' && (hasActivity || vm.enabledLines.includes('mcps')));
   const showAgents = tab === 'agents' || (tab === 'overview' && (hasActivity || vm.enabledLines.includes('agents')));
+
+  if (tab === 'overview' && vm.agentJobs.length > 0) {
+    lines.push(`${p.bold}${p.white}Agent Progress (${vm.agentJobs.length})${p.reset}`);
+    lines.push(...renderAgentJobLines(vm.agentJobs, p, width - 3).map((row) => `  ${row}`));
+  }
 
   if (showTools) {
     lines.push(`${p.bold}${p.white}Tools (${vm.activity.tools.length})${p.reset}`);
@@ -175,7 +181,7 @@ export function renderInspectorFrame(vm: SnapshotViewModel, options: InspectorRe
   ).join('  ');
   out.push(tabBar);
 
-  const body = renderSectionLines(vm, tab);
+  const body = renderSectionLines(vm, tab, width);
   const footerRows = (options.snapshotFilePath ? 1 : 0) + (options.interactiveHint ? 1 : 0);
   const maxBodyRows =
     options.maxRows !== undefined ? Math.max(0, options.maxRows - out.length - footerRows) : body.length;

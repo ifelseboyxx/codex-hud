@@ -2,6 +2,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { nonEmptyStr } from '../domain/guards.ts';
+import { expandHomePath } from '../domain/path-policy.ts';
 import type { ResolvedColorMode } from '../domain/schema.ts';
 
 export interface WritableTerminalStream {
@@ -110,6 +111,13 @@ export function resolveHudHome(ctx: Pick<RuntimeContext, 'env' | 'platform' | 'h
     configDir: path.join(path.resolve(xdgConfig), 'codex-hud'),
     cacheDir: path.join(path.resolve(xdgCache), 'codex-hud'),
   };
+}
+
+export function resolveAgentProgressDir(ctx: Pick<RuntimeContext, 'env' | 'homedir'>): string {
+  const override = nonEmptyStr(ctx.env.AGENT_PROGRESS_DIR);
+  if (override !== undefined) return path.resolve(expandHomePath(override, ctx.homedir));
+  const xdgState = nonEmptyStr(ctx.env.XDG_STATE_HOME) ?? path.join(ctx.homedir, '.local', 'state');
+  return path.join(path.resolve(expandHomePath(xdgState, ctx.homedir)), 'agent-progress');
 }
 
 export function isColorDisabledByEnv(env: Readonly<Record<string, string | undefined>>): boolean {

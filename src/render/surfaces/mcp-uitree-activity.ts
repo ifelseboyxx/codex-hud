@@ -9,6 +9,7 @@ import {
   buildActivitySummaryCategories,
   formatToolFrequencyLabels,
 } from '../lines/activity.ts';
+import { buildCappedAgentJobRows } from '../lines/agent-progress.ts';
 import { createUiTextNode, type UiTreeColor, type UiTreeNode } from './mcp-uitree-caps.ts';
 
 function buildNamedCategoryNode(cat: ActivitySummaryCategory): UiTreeNode {
@@ -36,6 +37,17 @@ export function buildActivityRows(vm: SnapshotViewModel, maxInlineItems?: number
   const cats = buildActivitySummaryCategories(vm, { maxInlineItems });
   const row = cats.map((cat) => buildNamedCategoryNode(cat));
   return row.length > 0 ? [row] : [];
+}
+
+export function buildAgentJobUiRows(vm: SnapshotViewModel, maxRows: number, budgetCols: number): UiTreeNode[][] {
+  return buildCappedAgentJobRows(vm.agentJobs, maxRows, budgetCols).map((row) => [
+    {
+      type: 'text',
+      children: row.map(({ text, color }) =>
+        createUiTextNode(text, { color: color === 'gray' ? 'status-metadata' : color }),
+      ),
+    },
+  ]);
 }
 
 function formatDetailGroup(

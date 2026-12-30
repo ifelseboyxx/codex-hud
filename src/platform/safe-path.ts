@@ -61,6 +61,12 @@ export function realpathExistingPrefixSync(targetPath: string): string {
   }
 }
 
+export function areNestedRealPaths(pathA: string, pathB: string, platform: NodeJS.Platform): boolean {
+  const canonA = realpathExistingPrefixSync(pathA);
+  const canonB = realpathExistingPrefixSync(pathB);
+  return isSameOrDescendantPath(canonA, canonB, platform) || isSameOrDescendantPath(canonB, canonA, platform);
+}
+
 export function assertNotInsideCodexHome(
   targetPath: string,
   codexHome: string,

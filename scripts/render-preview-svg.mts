@@ -5,10 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { createDefaultHudConfig, resolveEffectiveConfig } from '../src/domain/config.ts';
 import { buildSnapshotViewModel } from '../src/domain/view-model.ts';
 import { isMainEntry } from '../src/platform/main-entry.ts';
-import { stripAnsi } from '../src/render/ansi.ts';
 import { createPreviewSessionState, PREVIEW_FIXTURE_NOW_MS } from '../src/render/preview-fixture.ts';
-import { renderAnsiBar } from '../src/render/surfaces/ansi-bar.ts';
-import { renderTmuxBar } from '../src/render/surfaces/tmux-bar.ts';
+import { renderMcpUiTree, type UiTreeNode } from '../src/render/surfaces/mcp-uitree.ts';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -21,65 +19,60 @@ function escapeXml(text: string): string {
     .replaceAll("'", '&apos;');
 }
 
-function colorForLine(idx: number, line: string): string {
-  if (line.startsWith('$ ')) return '#38bdf8';
-  if (idx === 1 || line.startsWith('[')) return '#38bdf8';
-  if (line.includes('token/s') && !line.startsWith('[')) return '#fbbf24';
-  if (line.startsWith('Context ')) return '#4ade80';
-  if (line.startsWith('Tools ') || line.startsWith('◐ ') || line.startsWith('✓ ')) return '#e2e8f0';
-  if (line.startsWith('Skills ')) return '#86efac';
-  if (line.startsWith('MCPs ')) return '#c084fc';
-  if (line.startsWith('Agents:')) return '#93c5fd';
-  return '#e2e8f0';
+const COLORS: Record<string, string> = {
+  'status-metadata': '#a3acc2',
+  cyan: '#8ecbc1',
+  green: '#c2cf74',
+  blue: '#91b5cd',
+  red: '#ed8888',
+  yellow: '#ffd279',
+  magenta: '#d1a5ce',
+  white: '#f4f5f7',
+};
+
+function renderSpan(node: UiTreeNode | null): string {
+  if (node === null) return '';
+  if (typeof node === 'string') return escapeXml(node);
+  const children = node.children.map(renderSpan).join(node.type === 'row' ? ' '.repeat(node.props.gap) : '');
+  if (node.type !== 'text' || !node.props) return children;
+  const fill = COLORS[node.props.color ?? ''];
+  const bold = node.props.weight === 'bold';
+  return `<tspan${fill ? ` fill="${fill}"` : ''}${bold ? ' font-weight="bold"' : ''}>${children}</tspan>`;
 }
 
 export function buildPreviewSvg(): string {
+  const now = PREVIEW_FIXTURE_NOW_MS;
   const fixture = createPreviewSessionState();
-  const fullEff = resolveEffectiveConfig(createDefaultHudConfig('full'), {
-    termWidth: 120,
-    detectedColorMode: 'none',
-  });
-  const fullVm = buildSnapshotViewModel(fixture, fullEff, PREVIEW_FIXTURE_NOW_MS);
-  const fullLines = stripAnsi(renderAnsiBar(fullVm)).split('\n');
-
-  const suppEff = resolveEffectiveConfig(createDefaultHudConfig('supplement'), {
-    termWidth: 120,
-    detectedColorMode: 'none',
-  });
-  const suppVm = buildSnapshotViewModel(fixture, suppEff, PREVIEW_FIXTURE_NOW_MS);
-  const tmuxLine = renderTmuxBar(suppVm);
-
-  const displayLines = [
-    '$ codex-hud preview --preset full',
-    ...fullLines,
-    '',
-    '$ codex-hud tmux --preset supplement',
-    tmuxLine,
-  ];
-
-  const lineHeight = 22;
-  const padTop = 56;
-  const padBottom = 24;
-  const width = 960;
-  const height = padTop + displayLines.length * lineHeight + padBottom;
-
-  const textNodes = displayLines
-    .map((line, i) => {
-      const y = padTop + (i + 1) * lineHeight;
-      const fill = colorForLine(i, line);
-      return `  <text x="24" y="${y}" fill="${fill}" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.5" xml:space="preserve">${escapeXml(line)}</text>`;
-    })
-    .join('\n');
-
+  const job = { state: 'running', endedAtMs: null, reason: '', action: 'run tests', steps: 12 } as const;
+  const state = {
+    ...fixture,
+    cliVersion: '0.180.0',
+    cwd: '/workspace/demo',
+    serviceTier: null,
+    cost: null,
+    performance: { ...fixture.performance, lastTurnTtftMs: null },
+    context: { ...fixture.context, compactionCount: 0 },
+    agentRuns: [
+      {
+        closedAtMs: null,
+        isDispatcherAlive: true,
+        jobs: [
+          { ...job, name: 'Gemini', title: 'Review parser', startedAtMs: now - 189000, lastAtMs: now - 8000 },
+          { ...job, name: 'Kimi', title: 'Check docs', startedAtMs: now - 137000, lastAtMs: now - 97000 },
+        ],
+      },
+    ],
+  };
+  const config = resolveEffectiveConfig(createDefaultHudConfig('full'), { termWidth: 110, detectedColorMode: 'none' });
+  const tree = renderMcpUiTree(buildSnapshotViewModel(state, config, now));
+  if (typeof tree === 'string' || tree?.type !== 'col') throw new Error('Expected a multi-row native footer');
+  const lines = tree.children.map((row, i) => `  <text x="22" y="${34 + i * 28}">${renderSpan(row)}</text>`);
   return [
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="codex-hud terminal preview">`,
-    `  <rect width="${width}" height="${height}" rx="12" fill="#0f172a" stroke="#1e293b" stroke-width="1.5"/>`,
-    '  <circle cx="24" cy="22" r="5.5" fill="#f87171"/>',
-    '  <circle cx="42" cy="22" r="5.5" fill="#facc15"/>',
-    '  <circle cx="60" cy="22" r="5.5" fill="#4ade80"/>',
-    `  <text x="${width / 2}" y="26" text-anchor="middle" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">codex-hud — Native MCP Statusline &amp; Companion HUD</text>`,
-    `  <line x1="0" y1="40" x2="${width}" y2="40" stroke="#1e293b" stroke-width="1"/>`,
-    textNodes,
+    '<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="114" viewBox="0 0 1120 114" role="img" aria-label="Codex HUD native footer">',
+    '  <rect width="1120" height="114" rx="10" fill="#393e46"/>',
+    '  <g font-family="SFMono-Regular, Menlo, Consolas, monospace" font-size="17" fill="#e2e4e7" xml:space="preserve">',
+    ...lines,
+    '  </g>',
     '</svg>',
     '',
   ].join('\n');

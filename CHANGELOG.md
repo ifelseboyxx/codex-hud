@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.9.0] - 2026-12-30
+
+### Added
+
+- **agent progress**: show up to three live rows for coding agents that another tool dispatched for the same project, with elapsed time, current action, steps, and how long each has been silent. The rows read Agent Progress v1 files (`docs/host-contracts.md` §5), appear in the native footer, `codex-hud bar`, and `codex-hud watch` under every preset, and need no configuration. In the native footer they replace the activity rows while a job is shown, and several jobs share one row. Output is unchanged when there is nothing to show.
+- **mcp**: forward `XDG_STATE_HOME` and `AGENT_PROGRESS_DIR` to the plugin's MCP server.
+
+### Changed
+
+- **docs**: render the README preview from the native Codex footer with sample agent jobs.
+
 ## [v0.8.5] - 2026-12-20
 
 ### Fixed

@@ -18,7 +18,7 @@ This is the native statusline HUD for OpenAI Codex CLI. It installs through the 
 
 [Install & Upgrade](#install--upgrade) · [What you see](#what-you-see) · [Overflow inspector](#overflow-inspector) · [Configure](#configure) · [Uninstall](#uninstall) · [简体中文](README.zh-CN.md)
 
-<img src="assets/preview.svg" width="100%" alt="codex-hud terminal preview showing model capsule, folder and Git status, session duration, decode token/s, TTFT, Cache%, 10-cell Context progress bar, 5h/7d quota countdown and depletion ETA, tools, skills, MCP servers, agents, and tmux supplement bar">
+<img src="assets/preview.svg" width="100%" alt="Codex HUD showing the model, Git changes, context, quota windows and two dispatched agents in the native footer">
 <br>
 <sub>Live <code>full</code> preset and <code>tmux --preset supplement</code> bar: identity &amp; performance telemetry, 10-cell Context bar, 5h/7d quota pace, and active tools/skills/MCPs/agents</sub>
 
@@ -61,6 +61,15 @@ Agents: ◐ security_audit:reviewer (gpt-5.3-codex) | ✓ test_runner:verifier (
 - **Usage (`usage`)** — color-coded 10-cell `Context █░░░░░░░░░ 34% (162k/475k)` budget bar, `5h` and `7d` remaining quotas with reset countdown and depletion pace ETA (`5h: 76% left (3h15m) | 7d: 42% left (4d7h · ~0% 1d23h)`, `(reset)` when expired, omitting parentheses at `100%`), and host-reported session cost (with offline USD/CNY conversion)
 - **Activity Summary (`activity`)** — single-row extension summary on row 3 (`✓ Skills (2)`, `◐ MCPs (3)`, `◐ Agents (1/2)`) with left-aligned status icons (`◐` running, `✗` failed, `✓` loaded/completed) ordered by live attention weight (`running+failed -> running -> failed -> Skills -> MCPs -> Agents`) and bounded by `maxItemsPerLine`. Shows session-invoked skills (explicit `$skill` and successful `SKILL.md` reads including `rtk read`) and mounted/active external MCP servers (filtering Codex built-in namespaces `codex_apps`/`codex_tui`/`codex_hud`/`node_repl`/`cua_repl`); built-in tool call logs remain available in companion `tools`, `agents` preset (native/tmux when `activity` is omitted), `watch`, `-p`, and Markdown snapshots
 - **Detail Lines (`tools`, `skills`, `mcps`, `agents`)** — width-packed per-target tool calls, explicit (`$`) / implicit (`~`) / loaded skills, mounted (`○`) and active (`◐`/`✓`/`✗`) MCP calls, and subagent states with clickable OSC 8 `+N more` links in companion ANSI views
+
+### Dispatched agents
+
+When a tool dispatches coding agents for the same project and writes [Agent Progress v1](docs/host-contracts.md#5-agent-progress-v1-dispatched-agent-jobs) files, `codex-hud` shows up to 3 of them live, under every preset and with nothing to configure. The native footer shows them in place of the activity row, on one shared row when there are several, and `codex-hud bar` and `codex-hud watch` add them. They disappear 30 seconds after the dispatch finishes.
+
+```text
+◐ Gemini Rewrite intro 03:42 · run pnpm test · 17 steps · 4s ago
+◌ Kimi Check facts 02:10 · read SOURCES.md · quiet 1m35s
+```
 
 ### Presets
 

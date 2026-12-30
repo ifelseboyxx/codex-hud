@@ -1,4 +1,5 @@
 import { aggregateSessionActivity, type AggregatedActivity } from './activity.ts';
+import { resolveAgentJobs, type ResolvedAgentJob } from './agent-progress.ts';
 import { isFiniteNum } from './guards.ts';
 import { MAX_POLICY_LABEL_CHARS, resolvePermissionsInfo, type ResolvedPermissionsInfo } from './permissions.ts';
 import { resolveQuotaState, type ResolvedQuotaState } from './quota.ts';
@@ -72,6 +73,7 @@ export interface SnapshotViewModel {
   readonly performance: ResolvedPerformanceTelemetry;
   readonly cost: ResolvedCostTelemetry | null;
   readonly activity: AggregatedActivity;
+  readonly agentJobs: readonly ResolvedAgentJob[];
   readonly badges: readonly HudBadge[];
   readonly enabledLines: readonly LineModuleId[];
   readonly enabledSegments: ReadonlySet<InlineSegmentId>;
@@ -272,6 +274,7 @@ export function buildSnapshotViewModel(state: SessionState, config: EffectiveCon
     performance,
     cost,
     activity,
+    agentJobs: resolveAgentJobs(state.agentRuns ?? [], nowMs),
     badges,
     enabledLines: [...config.lines],
     enabledSegments: new Set(config.segments),

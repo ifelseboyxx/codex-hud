@@ -43,4 +43,20 @@ void describe('mcp/enriched-adapter: atomic policy merge between live MCP and en
     assert.equal(mergedPartial?.approvalPolicy, 'never');
     assert.equal(mergedPartial?.sandboxPolicy, null);
   });
+
+  void it('drops agent runs collected for another directory once the thread moves', () => {
+    const agentRuns = [{ closedAtMs: null, jobs: [], isDispatcherAlive: true }];
+    const adapter = createMcpEnrichedAdapter({
+      id: 'stub',
+      collect: () => ({ ...createEmptySessionState('passive'), threadId: 'thread-moves', cwd: '/tmp/old', agentRuns }),
+    });
+    const ctx = createRuntimeContext({ cwd: '/tmp/old', nowMs: () => 1_700_000_000_000 });
+    const hostAt = (cwd: string) => ({ ...createEmptySessionState('mcp'), threadId: 'thread-moves', cwd });
+    adapter.refreshEnrichmentNow(ctx, 'thread-moves', { targetCwd: '/tmp/old' });
+    assert.equal(adapter.getMergedInMemory(hostAt('/tmp/old'))?.agentRuns, agentRuns);
+    assert.equal(adapter.getMergedInMemory(hostAt('/tmp/new'))?.agentRuns, undefined);
+
+    adapter.refreshEnrichmentNow(ctx, 'thread-moves', { targetCwd: '/tmp/new' });
+    assert.equal(adapter.getMergedInMemory(hostAt('/tmp/new'))?.agentRuns, agentRuns);
+  });
 });

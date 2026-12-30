@@ -1,3 +1,5 @@
+import type { RawAgentRun } from './agent-progress.ts';
+
 export type SessionSource = 'mcp' | 'passive' | 'fixture';
 export type AgentRunState = 'starting' | 'ready' | 'working' | 'waiting' | 'thinking' | 'idle';
 export type ActivityItemStatus = 'running' | 'completed' | 'failed' | 'interrupted';
@@ -141,6 +143,7 @@ export interface SessionState {
   readonly loadedMcpServers: readonly string[];
   readonly loadedSkills: readonly string[];
   readonly pendingApproval: RawPendingApproval | null;
+  readonly agentRuns?: readonly RawAgentRun[];
   readonly sessionStartedAtMs: number | null;
   readonly updatedAtMs: number | null;
 }

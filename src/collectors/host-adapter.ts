@@ -1,4 +1,3 @@
-import { isSameOrDescendantPath } from '../domain/path-policy.ts';
 import { mergePolicyPair } from '../domain/permissions.ts';
 import type { CollectorId } from '../domain/schema.ts';
 import {
@@ -10,7 +9,8 @@ import {
 } from '../domain/session-state.ts';
 import type { RuntimeContext } from '../platform/runtime-context.ts';
 import { resolveCodexHome, resolveHudHome } from '../platform/runtime-context.ts';
-import { realpathExistingPrefixSync } from '../platform/safe-path.ts';
+import { areNestedRealPaths } from '../platform/safe-path.ts';
+import { collectAgentRuns } from './agent-progress.ts';
 import { readCodexModelsCatalog, readCodexSessionIndexTitles } from './config-store.ts';
 import { collectGitState, collectGitStateAsync } from './git.ts';
 import { readHookStateForSession } from './hook-state.ts';
@@ -34,12 +34,7 @@ export interface TelemetrySource {
 
 function isTrustedGitCwd(candidateCwd: string | null, anchorCwd: string, platform: NodeJS.Platform): boolean {
   if (candidateCwd === null || candidateCwd.trim().length === 0) return false;
-  const canonCandidate = realpathExistingPrefixSync(candidateCwd);
-  const canonAnchor = realpathExistingPrefixSync(anchorCwd);
-  return (
-    isSameOrDescendantPath(canonAnchor, canonCandidate, platform) ||
-    isSameOrDescendantPath(canonCandidate, canonAnchor, platform)
-  );
+  return areNestedRealPaths(candidateCwd, anchorCwd, platform);
 }
 
 function yieldEventLoopTurn(): Promise<void> {
@@ -188,6 +183,7 @@ function buildPassiveSessionState(
       loadedMcpServers: acc?.loadedMcpServers ?? [],
       loadedSkills: acc?.loadedSkills ?? [],
       pendingApproval: hookState?.pendingApproval ?? null,
+      agentRuns: collectAgentRuns(ctx, options.targetCwd ?? cwd),
       sessionStartedAtMs: acc?.sessionStartedAtMs ?? selected?.createdAtMs ?? null,
       updatedAtMs: Math.max(acc?.updatedAtMs ?? 0, hookState?.updatedAtMs ?? 0, selected?.updatedAtMs ?? 0) || null,
     },

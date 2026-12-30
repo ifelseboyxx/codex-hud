@@ -16,7 +16,7 @@ Primary-source contracts verified against local `codex-cli 0.172.0` and upstream
 
 - **Marketplace**: `.agents/plugins/marketplace.json` referencing `./`.
 - **Plugin Manifest**: `.codex-plugin/plugin.json` using strictly `./`-relative paths (`skills`, `mcpServers`, optional `hooks`).
-- **Stdio MCP Entry**: `.mcp.json` runs `"command": "node"`, `"args": ["./dist/mcp-statusline.mjs"]`, `"cwd": "."`, with benign allowlisted `env_vars` (`CODEX_HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, `NO_COLOR`, `COLORTERM`, `TERM`).
+- **Stdio MCP Entry**: `.mcp.json` runs `"command": "node"`, `"args": ["./dist/mcp-statusline.mjs"]`, `"cwd": "."`, with benign allowlisted `env_vars` (`CODEX_HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, `XDG_STATE_HOME`, `AGENT_PROGRESS_DIR`, `NO_COLOR`, `COLORTERM`, `TERM`).
 - **Immutability**: `plugin_trust.rs` re-hashes the entire plugin directory (`trusted_content_hash`) on every plugin hook execution; never write runtime files inside the plugin root.
 
 ## 3. Passive Local Rollouts & Read-Only SQLite
@@ -28,3 +28,30 @@ Primary-source contracts verified against local `codex-cli 0.172.0` and upstream
 ## 4. Optional Lifecycle Hooks (`~/.codex/hooks.json`)
 
 - **Positional Trust Hash**: Codex keys trust approvals by `[hooks.state."<source_path>:<event>:<group_index>:<handler_index>"]`. `codex-hud wire` must **append** (never prepend) `async: true` hook groups (`SessionStart`, `PreToolUse`, `PostToolUse`, `PermissionRequest`, `SubagentStart`, `SubagentStop`, `Stop`, `Interrupt`, `SessionEnd`), never invoke `--dangerously-bypass-hook-trust`, and exit `0` with empty `stdout` inside `<= 500ms`.
+
+## 5. Agent Progress v1 (dispatched agent jobs)
+
+A file contract between any tool that dispatches coding agents (the writer) and any status display (the reader). Neither side depends on the other. `codex-hud` is a reader: `src/collectors/agent-progress.ts` never writes to or deletes from the directory.
+
+- **Location**: `$AGENT_PROGRESS_DIR`, else `${XDG_STATE_HOME:-~/.local/state}/agent-progress/` (`0o700`). The writer creates one `<unix-ms>-<pid>.json` (`0o600`) per dispatch, replaces it atomically, and removes files older than a day on its next dispatch.
+- **Shape**: timestamps are Unix seconds with fractions; `cwd` is the directory the dispatch ran in; `caller` is the dispatching CLI, or an empty string.
+
+  ```json
+  {
+    "version": 1, "source": "example-runner", "pid": 4242, "caller": "codex", "cwd": "/abs/project",
+    "started_at": 1798603615.8, "closed_at": null,
+    "jobs": [{
+      "id": "intro", "agent": "agy", "name": "Gemini", "title": "Rewrite intro", "state": "running",
+      "started_at": 1798603615.8, "last_at": 1798603640.1, "ended_at": null,
+      "action": { "kind": "run", "target": "pnpm test" }, "steps": 17, "reason": ""
+    }]
+  }
+  ```
+
+- **States**: `queued`, `running`, and the finished states `success`, `failed`, `timeout`, `timeout_partial`, `cancelled`, which always carry `ended_at`. `action` is `null` or `{ kind, target }` with `kind` one of `read`, `search`, `edit`, `run`, `tool`, `think`, `reply` and a `target` that may be empty. The writer redacts and shortens `target` and `reason`.
+- **Project filter**: show a run only when its `cwd` equals, contains, or is inside the session directory (compared after resolving symlinks).
+- **Silence**: a running job is quiet at `90s` since `last_at` and shows `no activity` at `300s`. Both are hints and never imply failure.
+- **Lifetime**: finished results stay for `30s` after `closed_at`. When `closed_at` is `null` and `pid` is gone, unfinished jobs read `interrupted`, and the run disappears `10min` after its latest `last_at`.
+- **Untrusted input**: strip control characters and escape sequences and truncate by width. Skip a file silently when its `version` is unknown or any field is missing, mistyped, or out of range. Ignore unknown fields: new fields keep `version`, and only a changed meaning raises it.
+- **Read bounds**: each background refresh reads the `256` newest dispatches of any project, `<= 128 KiB` each, regular files only, refusing a symlinked file or progress directory. `resources/read` only recomputes elapsed time and silence from memory.
+- **Rows**: the `UiTree`, ANSI bar, and inspector overview show at most `3` job rows under every preset. The ANSI bar and inspector add a `… +N more` row. `bar --single-line` puts all jobs on its row, in at most half of it when any configured line has content. The `UiTree` keeps identity and usage, replaces the activity rows, and stays within `3` rows, because `codex-cli 0.180` draws only `3` provider rows at any terminal height and drops the rest silently. Jobs that do not fit one per row share a single row with each job's name, time, and status (with the failure reason when it fits), ending in `+N more` when needed. The tmux bar, Markdown snapshot, and `tools/call` summary omit jobs.

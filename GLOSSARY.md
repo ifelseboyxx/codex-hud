@@ -30,6 +30,10 @@ _Avoid_: display payload, render props
 The complete untruncated record of a session's tools, skills, MCP calls, subagents, and telemetry exposed for out-of-band inspection.
 _Avoid_: session dump, overflow log, full history
 
+**Agent Progress**:
+The live state of coding-agent jobs that an external tool dispatched for the same project, read from Agent Progress v1 files and distinct from Codex's own subagents.
+_Avoid_: subagent status, background tasks, job queue
+
 **Quota Window**:
 A `5h` (primary) or `7d` (secondary) rate-limit window carrying remaining percentage, window duration, countdown until reset (`3h51m`, `4d7h`), and depletion pace ETA (`~0% 2h12m`) when projected burn exceeds the window budget.
 _Avoid_: rate bucket, limit bar

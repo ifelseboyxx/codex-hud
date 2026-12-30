@@ -84,6 +84,13 @@ export {
   type ResolvedQuotaWindow,
 } from './domain/quota.ts';
 export {
+  type AgentJobPhase,
+  type FinishedAgentJobState,
+  type RawAgentJob,
+  type RawAgentRun,
+  type ResolvedAgentJob,
+} from './domain/agent-progress.ts';
+export {
   type ResolvedCacheTelemetry,
   type ResolvedContextTelemetry,
   type ResolvedCostTelemetry,

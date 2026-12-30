@@ -12,18 +12,25 @@ const MAX_ENRICHMENT_CACHE_ENTRIES = 32;
 interface EnrichmentCacheEntry {
   readonly state: SessionState | null;
   readonly lastRefreshAttemptMs: number;
+  /** Directory `state.agentRuns` was matched against; a thread can move to another project between refreshes. */
+  readonly runsCwd: string | null;
 }
 
-function mergeMcpAndEnrichmentState(mcpState: SessionState, enrichment: SessionState | null): SessionState {
-  if (enrichment === null) return mcpState;
+function mergeMcpAndEnrichmentState(mcpState: SessionState, entry: EnrichmentCacheEntry | null): SessionState {
+  const enrichment = entry?.state ?? null;
+  if (entry === null || enrichment === null) return mcpState;
   const bothHaveThreadId = mcpState.threadId !== null && enrichment.threadId !== null;
   const sameThread = bothHaveThreadId && mcpState.threadId === enrichment.threadId;
   const conflictingThread = bothHaveThreadId && mcpState.threadId !== enrichment.threadId;
   const sameCwd = mcpState.cwd !== null && enrichment.cwd !== null && mcpState.cwd === enrichment.cwd;
 
+  const isRunsProject = mcpState.cwd !== null ? mcpState.cwd === entry.runsCwd : sameThread;
+  const agentRuns = isRunsProject ? enrichment.agentRuns : undefined;
+
   if (conflictingThread) {
     return {
       ...mcpState,
+      agentRuns,
       git: sameCwd ? enrichment.git : null,
       rateLimits: mcpState.rateLimits ?? enrichment.rateLimits,
     };
@@ -31,6 +38,7 @@ function mergeMcpAndEnrichmentState(mcpState: SessionState, enrichment: SessionS
   if (!sameThread && !sameCwd) {
     return {
       ...mcpState,
+      agentRuns,
       rateLimits: mcpState.rateLimits ?? enrichment.rateLimits,
     };
   }
@@ -64,6 +72,7 @@ function mergeMcpAndEnrichmentState(mcpState: SessionState, enrichment: SessionS
     loadedMcpServers: enrichment.loadedMcpServers,
     loadedSkills: enrichment.loadedSkills,
     pendingApproval: enrichment.pendingApproval,
+    agentRuns,
     sessionStartedAtMs: enrichment.sessionStartedAtMs ?? mcpState.sessionStartedAtMs,
   };
 }
@@ -100,28 +109,45 @@ export function createMcpEnrichedAdapter(
     cacheByKey.set(key, entry);
   };
 
+  const touchEntry = (key: string): EnrichmentCacheEntry | null => {
+    const hit = cacheByKey.get(key);
+    if (hit === undefined) return null;
+    cacheByKey.delete(key);
+    cacheByKey.set(key, hit);
+    return hit;
+  };
+
+  const storeCollected = (
+    ctx: RuntimeContext,
+    key: string,
+    state: SessionState,
+    options: CollectSessionOptions,
+  ): void => {
+    setLruEntry(key, { state, lastRefreshAttemptMs: ctx.nowMs(), runsCwd: options.targetCwd ?? state.cwd });
+  };
+
   return {
     id: 'mcp-enriched',
     setHostState(state: SessionState | null): void {
       latestHostState = state;
     },
     getCachedEnrichment(key: string): SessionState | null {
-      const hit = cacheByKey.get(key);
-      if (hit === undefined) return null;
-      cacheByKey.delete(key);
-      cacheByKey.set(key, hit);
-      return hit.state;
+      return touchEntry(key)?.state ?? null;
     },
     getLastRefreshMs(key: string): number {
       return cacheByKey.get(key)?.lastRefreshAttemptMs ?? 0;
     },
     markRefreshAttempt(key: string, nowMs: number): void {
       const existing = cacheByKey.get(key);
-      setLruEntry(key, { state: existing?.state ?? null, lastRefreshAttemptMs: nowMs });
+      setLruEntry(key, {
+        state: existing?.state ?? null,
+        lastRefreshAttemptMs: nowMs,
+        runsCwd: existing?.runsCwd ?? null,
+      });
     },
     refreshEnrichmentNow(ctx: RuntimeContext, key: string, options: CollectSessionOptions = {}): SessionState {
       const collected = baseSource.collect(ctx, { includeSqliteFallback: false, ...options });
-      setLruEntry(key, { state: collected, lastRefreshAttemptMs: ctx.nowMs() });
+      storeCollected(ctx, key, collected, options);
       return collected;
     },
     async refreshEnrichmentAsync(
@@ -133,19 +159,18 @@ export function createMcpEnrichedAdapter(
       const collected = baseSource.collectAsync
         ? await baseSource.collectAsync(ctx, mergedOpts)
         : baseSource.collect(ctx, mergedOpts);
-      setLruEntry(key, { state: collected, lastRefreshAttemptMs: ctx.nowMs() });
+      storeCollected(ctx, key, collected, options);
       return collected;
     },
     getMergedInMemory(mcpState: SessionState | null): SessionState | null {
       if (mcpState === null) return null;
-      const enrichment = this.getCachedEnrichment(cacheKeyFor(mcpState));
-      return mergeMcpAndEnrichmentState(mcpState, enrichment);
+      return mergeMcpAndEnrichmentState(mcpState, touchEntry(cacheKeyFor(mcpState)));
     },
     collect(ctx: RuntimeContext, options: CollectSessionOptions = {}): SessionState {
       const host = latestHostState;
       const key = host !== null ? cacheKeyFor(host) : (options.explicitThreadId ?? options.targetCwd ?? '__default__');
-      const enrichment = this.refreshEnrichmentNow(ctx, key, options);
-      return host !== null ? mergeMcpAndEnrichmentState(host, enrichment) : enrichment;
+      const collected = this.refreshEnrichmentNow(ctx, key, options);
+      return host !== null ? mergeMcpAndEnrichmentState(host, touchEntry(key)) : collected;
     },
   };
 }

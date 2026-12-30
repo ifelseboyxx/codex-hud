@@ -21,7 +21,8 @@ import {
   WARN_TTFT_MS,
 } from '../lines/identity.ts';
 import { describeContextDisplay, describeQuotaWindow } from '../lines/usage.ts';
-import { buildActivityRows, buildDetailLineChildren } from './mcp-uitree-activity.ts';
+import { resolveLineBudget } from '../pack-line.ts';
+import { buildActivityRows, buildAgentJobUiRows, buildDetailLineChildren } from './mcp-uitree-activity.ts';
 import {
   createUiTextNode,
   enforceUiTreeCaps,
@@ -44,6 +45,10 @@ export {
 } from './mcp-uitree-caps.ts';
 
 const MAX_UITREE_STATUSLINE_ROWS = 4;
+// codex-cli 0.180 draws 3 provider rows at any terminal height and drops the rest without a hint.
+const SAFE_JOB_LAYOUT_ROWS = 3;
+// The host never reports the terminal width, and it cuts the right end, where a job says how long it has been silent.
+const SAFE_JOB_ROW_COLS = 100;
 
 function pctColorForUsed(pct: number): UiTreeColor {
   if (pct >= 80) return 'red';
@@ -341,9 +346,18 @@ function collectLayoutRows(vm: SnapshotViewModel, useV2: boolean, maxInlineItems
   return rows;
 }
 
+/** Job rows take the place of every activity row, because the footer has no spare row. */
+function collectAgentJobLayoutRows(vm: SnapshotViewModel, useV2: boolean): UiTreeNode[][] {
+  const enabledLines = vm.enabledLines.filter((lineId) => lineId === 'identity' || lineId === 'usage');
+  const rows = collectLayoutRows({ ...vm, enabledLines }, useV2);
+  const budgetCols = Math.min(SAFE_JOB_ROW_COLS, resolveLineBudget(vm.config.termWidth));
+  return [...rows, ...buildAgentJobUiRows(vm, SAFE_JOB_LAYOUT_ROWS - rows.length, budgetCols)];
+}
+
 export function renderMcpUiTree(vm: SnapshotViewModel): UiTreeNode | null {
   const useV2 = isSemverAtLeast(vm.cliVersion, MIN_MCP_V2_SEMVER[0], MIN_MCP_V2_SEMVER[1], MIN_MCP_V2_SEMVER[2]);
-  const rows = capStatuslineRows(collectLayoutRows(vm, useV2));
+  const rows =
+    vm.agentJobs.length > 0 ? collectAgentJobLayoutRows(vm, useV2) : capStatuslineRows(collectLayoutRows(vm, useV2));
   if (rows.length === 0) return null;
 
   if (useV2) {

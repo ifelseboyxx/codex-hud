@@ -1,8 +1,9 @@
 import type { LineModuleId } from '../../domain/schema.ts';
 import type { SnapshotViewModel } from '../../domain/view-model.ts';
-import { getAnsiPalette, truncateToWidth } from '../ansi.ts';
+import { getAnsiPalette, truncateToWidth, visibleLen } from '../ansi.ts';
 import { formatOsc8Overflow } from '../file-link.ts';
 import { renderActivityLines } from '../lines/activity.ts';
+import { renderAgentJobLines, renderAgentJobSummary } from '../lines/agent-progress.ts';
 import { renderAgentsLine } from '../lines/agents.ts';
 import { renderIdentityLines } from '../lines/identity.ts';
 import { renderMcpsLine } from '../lines/mcps.ts';
@@ -58,11 +59,15 @@ function renderAnsiBarLines(vm: SnapshotViewModel, options: AnsiBarRenderOptions
 
 export function renderAnsiBar(vm: SnapshotViewModel, options: AnsiBarRenderOptions = {}): string {
   const lines = renderAnsiBarLines(vm, options);
-  if (lines.length === 0) return '';
+  const palette = getAnsiPalette(vm.config.resolvedColorMode);
+  const budget = resolveLineBudget(vm.config.termWidth);
   if (options.singleLine === true) {
-    const palette = getAnsiPalette(vm.config.resolvedColorMode);
-    const joined = lines.join(` ${palette.gray}│${palette.reset} `);
-    return truncateToWidth(joined, resolveLineBudget(vm.config.termWidth));
+    const separator = ` ${palette.gray}│${palette.reset} `;
+    // Appended after the cut: a full frame already fills the row and would push every job off it.
+    const jobs = renderAgentJobSummary(vm.agentJobs, palette, lines.length > 0 ? Math.floor(budget / 2) : budget);
+    const frameBudget = jobs.length > 0 ? budget - visibleLen(jobs) - visibleLen(separator) : budget;
+    const frame = truncateToWidth(lines.join(separator), frameBudget);
+    return [frame, jobs].filter((part) => part.length > 0).join(separator);
   }
-  return lines.join('\n');
+  return [...lines, ...renderAgentJobLines(vm.agentJobs, palette, budget)].join('\n');
 }
