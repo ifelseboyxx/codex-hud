@@ -5,7 +5,7 @@ Thank you for your interest in contributing to `codex-hud`.
 ## Prerequisites
 
 - Node.js `^22.20.0 || >=24.0.0`
-- `pnpm@11.1.1` (Corepack recommended)
+- `pnpm@11.11.0` (Corepack recommended)
 
 ## Development Workflow
 
