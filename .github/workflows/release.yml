@@ -60,8 +60,9 @@ jobs:
           PACK_DIR="$(mktemp -d)"
           PREFIX_DIR="$(mktemp -d)"
           trap 'rm -rf "$PACK_DIR" "$PREFIX_DIR"' EXIT
-          TARBALL="$(npm pack --silent --pack-destination "$PACK_DIR" | tail -n 1)"
-          npm install --no-audit --no-fund --prefix "$PREFIX_DIR" "${PACK_DIR}/${TARBALL}"
+          # npm refuses to pack a package whose devEngines name pnpm.
+          pnpm pack --pack-destination "$PACK_DIR"
+          npm install --no-audit --no-fund --prefix "$PREFIX_DIR" "$PACK_DIR"/*.tgz
           "${PREFIX_DIR}/node_modules/.bin/codex-hud" --version
           test -x "${PREFIX_DIR}/node_modules/.bin/codex-hud-mcp"
 

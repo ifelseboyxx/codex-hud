@@ -36,6 +36,8 @@ export interface DiscoveredCodexSession {
 
 export interface SessionResolutionResult {
   readonly selected: DiscoveredCodexSession | null;
+  /** Thread that an option, the environment, or the tmux pane names. `null` when `selected` is a guess. */
+  readonly namedThreadId: string | null;
   readonly sameCwdCount: number;
   readonly candidates: readonly DiscoveredCodexSession[];
 }
@@ -377,8 +379,12 @@ export function resolveTargetCodexSession(
   const explicitId = nonEmptyStr(options.explicitThreadId) ?? nonEmptyStr(ctx.env.CODEX_HUD_THREAD_ID);
 
   if (explicitId !== undefined) {
-    const exact = candidates.find((c) => c.threadId === explicitId || c.threadId.startsWith(explicitId));
-    return { selected: exact ?? null, sameCwdCount: 1, candidates };
+    const matches = candidates.filter((c) => c.threadId.startsWith(explicitId));
+    const exact = matches.find((c) => c.threadId === explicitId);
+    const selected = exact ?? matches[0] ?? null;
+    const isAmbiguous = exact === undefined && matches.length > 1;
+    const namedThreadId = isAmbiguous ? null : (selected?.threadId ?? explicitId);
+    return { selected, namedThreadId, sameCwdCount: 1, candidates };
   }
 
   const paneHint = nonEmptyStr(ctx.env.TMUX_PANE);
@@ -387,7 +393,9 @@ export function resolveTargetCodexSession(
     const paneMatch = hookStates.find((h) => h.paneHint === paneHint);
     if (paneMatch !== undefined) {
       const match = candidates.find((c) => c.threadId === paneMatch.sessionId);
-      if (match !== undefined) return { selected: match, sameCwdCount: 1, candidates };
+      if (match !== undefined) {
+        return { selected: match, namedThreadId: match.threadId, sameCwdCount: 1, candidates };
+      }
     }
   }
 
@@ -405,13 +413,14 @@ export function resolveTargetCodexSession(
       : candidates.filter((c) => matchesTargetCwd(c.cwd, targetCanonical, repoRoot, ctx.platform) === 'ancestor');
 
   if (pool.length === 0) {
-    return { selected: candidates[0] ?? null, sameCwdCount: 1, candidates };
+    return { selected: candidates[0] ?? null, namedThreadId: null, sameCwdCount: 1, candidates };
   }
 
   const activeInCwd = pool.filter((c) => c.isLocked || nowMs - c.updatedAtMs <= ACTIVE_RECENCY_WINDOW_MS);
   const sameCwdCount = Math.max(1, activeInCwd.length);
   return {
     selected: activeInCwd[0] ?? pool[0] ?? null,
+    namedThreadId: null,
     sameCwdCount,
     candidates,
   };

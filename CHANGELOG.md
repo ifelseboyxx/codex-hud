@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.9.1] - 2026-12-30
+
+### Fixed
+
+- **agent progress**: show only the jobs that the displayed Codex session or its subagents dispatched. Jobs started by another client, such as Claude Code, or by another Codex window in the same project no longer appear. Jobs that do not name their client or session are still shown, and so is every Codex job when `codex-hud bar` can only guess the session.
+- **watch**: list the jobs of every client in the project and name the client that started each one.
+
 ## [v0.9.0] - 2026-12-30
 
 ### Added

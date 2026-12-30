@@ -55,9 +55,11 @@ export interface AgentProgressSandbox {
   readonly project: string;
   readonly progressDir: string;
   readonly writeRun: (jobs: readonly JsonObject[], extra?: JsonObject) => string;
+  /** Records a Codex thread of the project, or of `cwd`. */
+  readonly writeThread: (threadId: string, subagentIds: readonly string[], cwd?: string) => void;
   readonly createContext: (overrides?: Partial<RuntimeContext>) => RuntimeContext;
   /** Rows that `codex-hud bar` adds to the frame it renders without any progress file. */
-  readonly barJobRows: (width?: number, preset?: string) => Promise<string[]>;
+  readonly barJobRows: (width?: number, preset?: string, env?: Record<string, string>) => Promise<string[]>;
   readonly runCliText: (argv: readonly string[], env?: Record<string, string>) => Promise<string>;
 }
 
@@ -103,10 +105,10 @@ export async function withAgentProgressSandbox(body: (box: AgentProgressSandbox)
     return chunks.join('');
   };
 
-  const barJobRows = async (width = 120, preset = 'full'): Promise<string[]> => {
+  const barJobRows = async (width = 120, preset = 'full', env: Record<string, string> = {}): Promise<string[]> => {
     const argv = ['bar', '--preset', preset, '--width', String(width)];
-    const withoutJobs = await runCliText(argv, { AGENT_PROGRESS_DIR: emptyDir });
-    const withJobs = await runCliText(argv);
+    const withoutJobs = await runCliText(argv, { ...env, AGENT_PROGRESS_DIR: emptyDir });
+    const withJobs = await runCliText(argv, env);
     if (withoutJobs.length === 0 || !withJobs.startsWith(withoutJobs)) {
       throw new Error(`job rows must only append to the frame:\n${withoutJobs}---\n${withJobs}`);
     }
@@ -131,8 +133,24 @@ export async function withAgentProgressSandbox(body: (box: AgentProgressSandbox)
     return filePath;
   };
 
+  const writeThread = (threadId: string, subagentIds: readonly string[], cwd = project): void => {
+    const dayDir = path.join(base, 'codex-home', 'sessions', '2026', '11', '28');
+    mkdirSync(dayDir, { recursive: true });
+    const timestamp = new Date((NOW_SEC - 60) * 1000).toISOString();
+    const lines = [
+      { timestamp, type: 'session_meta', payload: { id: threadId, cwd } },
+      ...subagentIds.map((id) => ({
+        timestamp,
+        type: 'event_msg',
+        payload: { type: 'item_completed', item: { type: 'SubAgentActivity', agent_thread_id: id, kind: 'completed' } },
+      })),
+    ];
+    const text = lines.map((line) => `${JSON.stringify(line)}\n`).join('');
+    writeFileSync(path.join(dayDir, `rollout-2026-11-28T11-59-00-${threadId}.jsonl`), text);
+  };
+
   try {
-    await body({ project, progressDir, writeRun, createContext, barJobRows, runCliText });
+    await body({ project, progressDir, writeRun, writeThread, createContext, barJobRows, runCliText });
   } finally {
     rmSync(base, { recursive: true, force: true });
   }

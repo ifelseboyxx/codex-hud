@@ -15,6 +15,7 @@ import { readCodexModelsCatalog, readCodexSessionIndexTitles } from './config-st
 import { collectGitState, collectGitStateAsync } from './git.ts';
 import { readHookStateForSession } from './hook-state.ts';
 import { readRolloutTelemetry, scanLatestCrossSessionRateLimits } from './rollout/index.ts';
+import { MAX_RETAINED_AGENTS } from './rollout/parser.ts';
 import { resolveTargetCodexSession } from './session-resolver.ts';
 
 export interface CollectSessionOptions {
@@ -23,6 +24,8 @@ export interface CollectSessionOptions {
   readonly requiredCollectors?: ReadonlySet<CollectorId>;
   readonly enableRolloutCache?: boolean;
   readonly includeSqliteFallback?: boolean;
+  /** `project` lists the agent runs of every client and window, `session` (the default) only this session's. */
+  readonly agentRunScope?: 'session' | 'project';
   readonly signal?: AbortSignal;
 }
 
@@ -125,6 +128,15 @@ function buildPassiveSessionState(
     }
   }
 
+  // Runs are filtered only against a complete set of threads: a guessed session, or subagents past the retained
+  // limit, would hide the user's own runs.
+  const { namedThreadId } = resolution;
+  const ownThreadIds =
+    namedThreadId === null || agents.length >= MAX_RETAINED_AGENTS
+      ? []
+      : [namedThreadId, ...agents.map((a) => a.threadId)];
+  const runsCwd = options.targetCwd ?? (namedThreadId !== null ? cwd : ctx.cwd);
+
   const rateLimits = acc?.rateLimits ?? scanLatestCrossSessionRateLimits(rolloutOpts);
   const anchorCwd = options.targetCwd ?? ctx.cwd;
   const canQueryGit = needs('git') && isTrustedGitCwd(cwd, anchorCwd, ctx.platform);
@@ -183,7 +195,7 @@ function buildPassiveSessionState(
       loadedMcpServers: acc?.loadedMcpServers ?? [],
       loadedSkills: acc?.loadedSkills ?? [],
       pendingApproval: hookState?.pendingApproval ?? null,
-      agentRuns: collectAgentRuns(ctx, options.targetCwd ?? cwd),
+      agentRuns: collectAgentRuns(ctx, runsCwd, options.agentRunScope === 'project' ? 'project' : ownThreadIds),
       sessionStartedAtMs: acc?.sessionStartedAtMs ?? selected?.createdAtMs ?? null,
       updatedAtMs: Math.max(acc?.updatedAtMs ?? 0, hookState?.updatedAtMs ?? 0, selected?.updatedAtMs ?? 0) || null,
     },

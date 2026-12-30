@@ -81,7 +81,7 @@ export async function runWatchCommand(argv: readonly string[], ctx: RuntimeConte
       detectedColorMode: colorMode,
       presetOverride: presetRaw as PresetId | undefined,
     });
-    const state = adapter.collect(ctx, { explicitThreadId: threadId, targetCwd });
+    const state = adapter.collect(ctx, { explicitThreadId: threadId, targetCwd, agentRunScope: 'project' });
     const vm = buildSnapshotViewModel(state, eff, ctx.nowMs());
     return renderInspectorFrame(vm, {
       activeTab: navState.activeTab,

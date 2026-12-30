@@ -9,6 +9,10 @@ import { exitedPid, finishedJob, NOW_SEC, runningJob, withAgentProgressSandbox }
 
 const ESC = '\u001b';
 
+function jobNames(rows: readonly string[]): Array<string | undefined> {
+  return rows.map((row) => row.split(' ')[1]);
+}
+
 void describe('Agent Progress v1 job rows', () => {
   void it('shows elapsed time, current action, steps, and recency for a running job', async () => {
     await withAgentProgressSandbox(async (box) => {
@@ -73,6 +77,89 @@ void describe('Agent Progress v1 job rows', () => {
     });
   });
 
+  void it('hides runs that another client or another Codex thread dispatched', async () => {
+    await withAgentProgressSandbox(async (box) => {
+      box.writeThread('t-mine', ['t-child']);
+      box.writeRun([runningJob('Mine', 60, 1)], { session_id: 't-mine' });
+      box.writeRun([runningJob('Child', 60, 2)], { session_id: 't-child' });
+      box.writeRun([runningJob('Unnamed', 60, 3)], { caller: '', session_id: '' });
+      box.writeRun([runningJob('Claude', 60, 1)], { caller: 'claude' });
+      box.writeRun([runningJob('Window', 60, 1)], { session_id: 't-other' });
+      const rows = await box.barJobRows(120, 'full', { CODEX_HUD_THREAD_ID: 't-mine' });
+      assert.deepEqual(jobNames(rows), ['Mine', 'Child', 'Unnamed']);
+    });
+  });
+
+  void it('does not show the runs of other threads while its own thread has no rollout yet', async () => {
+    await withAgentProgressSandbox(async (box) => {
+      box.writeThread('t-other', []);
+      box.writeRun([runningJob('Window', 60, 1)], { session_id: 't-other' });
+      box.writeRun([runningJob('Mine', 60, 1)], { session_id: 't-new' });
+      assert.deepEqual(jobNames(await box.barJobRows(120, 'full', { CODEX_HUD_THREAD_ID: 't-new' })), ['Mine']);
+      const frame = await box.runCliText(['bar', '--thread', 't-new']);
+      assert.match(frame, /◐ Mine/);
+      assert.doesNotMatch(frame, /Window/);
+    });
+  });
+
+  void it('shows every Codex run of the project when the session is only a guess', async () => {
+    await withAgentProgressSandbox(async (box) => {
+      box.writeThread('t-elsewhere', [], `${box.project}-other`);
+      box.writeRun([runningJob('First', 60, 1)], { session_id: 't-1' });
+      box.writeRun([runningJob('Second', 60, 2)], { session_id: 't-2' });
+      box.writeRun([runningJob('Claude', 60, 1)], { caller: 'claude' });
+      box.writeRun([runningJob('Elsewhere', 60, 1)], { session_id: 't-elsewhere', cwd: `${box.project}-other` });
+      assert.deepEqual(jobNames(await box.barJobRows()), ['First', 'Second']);
+      box.writeThread('t-1', []);
+      assert.deepEqual(jobNames(await box.barJobRows()), ['First', 'Second']);
+      assert.match(await box.runCliText(['bar', '--thread', '']), /◐ First/);
+    });
+  });
+
+  void it('filters by a thread prefix only when it names one thread', async () => {
+    await withAgentProgressSandbox(async (box) => {
+      box.writeThread('t-abc-1', []);
+      box.writeThread('t-abc-2', []);
+      box.writeRun([runningJob('One', 60, 1)], { session_id: 't-abc-1' });
+      box.writeRun([runningJob('Two', 60, 2)], { session_id: 't-abc-2' });
+      const shownFor = async (id: string) => jobNames(await box.barJobRows(120, 'full', { CODEX_HUD_THREAD_ID: id }));
+      assert.deepEqual(await shownFor('t-abc'), ['One', 'Two']);
+      assert.deepEqual(await shownFor('t-abc-2'), ['Two']);
+      box.writeThread('t-abc-20', []);
+      assert.deepEqual(await shownFor('t-abc-2'), ['Two']);
+      assert.deepEqual(await shownFor('t-abc-1'), ['One']);
+    });
+  });
+
+  void it('keeps the runs of subagents it could not record', async () => {
+    await withAgentProgressSandbox(async (box) => {
+      const subagents = Array.from({ length: 33 }, (_, i) => `t-child-${i}`);
+      box.writeThread('t-mine', subagents);
+      box.writeRun([runningJob('Last', 60, 1)], { session_id: 't-child-32' });
+      assert.deepEqual(jobNames(await box.barJobRows(120, 'full', { CODEX_HUD_THREAD_ID: 't-mine' })), ['Last']);
+    });
+  });
+
+  void it('names the client of every run of the project in watch', async () => {
+    await withAgentProgressSandbox(async (box) => {
+      box.writeThread('t-mine', []);
+      box.writeRun([runningJob('Mine', 60, 3)], { session_id: 't-mine' });
+      box.writeRun([runningJob('Window', 60, 4)], { session_id: 't-other' });
+      box.writeRun([runningJob('Claude', 60, 5)], { caller: 'claude', session_id: 'c-1' });
+      const frame = await box.runCliText(['watch', '--once', '--thread', 't-mine']);
+      assert.match(frame, /Agent Progress \(3\)\n/);
+      assert.match(frame, /◐ Mine .* · 3s ago · from Codex\n/);
+      assert.match(frame, /◐ Window .* · 4s ago · from Codex\n/);
+      assert.match(frame, /◐ Claude .* · 5s ago · from Claude\n/);
+
+      box.writeRun([runningJob('Unnamed', 60, 1)], { caller: '' });
+      const all = await box.runCliText(['watch', '--once']);
+      assert.match(all, /◐ Unnamed .* · active\n/);
+      assert.match(all, /◐ Claude /);
+      assert.doesNotMatch(all, /more/);
+    });
+  });
+
   void it('shows runs from the same, a parent, or a nested directory, and no other project', async () => {
     await withAgentProgressSandbox(async (box) => {
       const nested = path.join(box.project, 'packages', 'app');
@@ -120,6 +207,7 @@ void describe('Agent Progress v1 job rows', () => {
       box.writeRun([runningJob('Bad', 60, 1)], { pid: 'x' });
       box.writeRun([runningJob('Bad', 60, 1)], { pid: 2 ** 31 });
       box.writeRun([runningJob('Bad', 60, 1)], { cwd: `${box.project}/x\0y` });
+      box.writeRun([runningJob('Bad', 60, 1)], { session_id: 7 });
       box.writeRun([runningJob('Bad', 60, 1)], { padding: 'x'.repeat(200_000) });
       const linked = box.writeRun([runningJob('Bad', 60, 1)]);
       renameSync(linked, path.join(box.project, 'target.json'));
@@ -204,7 +292,7 @@ void describe('Agent Progress v1 job rows', () => {
 
   void it('lists the same rows in the watch overview', async () => {
     await withAgentProgressSandbox(async (box) => {
-      box.writeRun([runningJob('Gemini', 222, 4)]);
+      box.writeRun([runningJob('Gemini', 222, 4)], { caller: '' });
       const [row] = await box.barJobRows();
       const frame = await box.runCliText(['watch', '--once']);
       assert.ok(frame.includes(`Agent Progress (1)\n  ${row}\n`), frame);

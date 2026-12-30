@@ -31,7 +31,7 @@ The complete untruncated record of a session's tools, skills, MCP calls, subagen
 _Avoid_: session dump, overflow log, full history
 
 **Agent Progress**:
-The live state of coding-agent jobs that an external tool dispatched for the same project, read from Agent Progress v1 files and distinct from Codex's own subagents.
+The live state of coding-agent jobs that the displayed Codex session dispatched through an external tool, read from Agent Progress v1 files and distinct from Codex's own subagents. `codex-hud watch` widens it to every client in the project.
 _Avoid_: subagent status, background tasks, job queue
 
 **Quota Window**:

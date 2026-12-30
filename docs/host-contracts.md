@@ -34,11 +34,12 @@ Primary-source contracts verified against local `codex-cli 0.172.0` and upstream
 A file contract between any tool that dispatches coding agents (the writer) and any status display (the reader). Neither side depends on the other. `codex-hud` is a reader: `src/collectors/agent-progress.ts` never writes to or deletes from the directory.
 
 - **Location**: `$AGENT_PROGRESS_DIR`, else `${XDG_STATE_HOME:-~/.local/state}/agent-progress/` (`0o700`). The writer creates one `<unix-ms>-<pid>.json` (`0o600`) per dispatch, replaces it atomically, and removes files older than a day on its next dispatch.
-- **Shape**: timestamps are Unix seconds with fractions; `cwd` is the directory the dispatch ran in; `caller` is the dispatching CLI, or an empty string.
+- **Shape**: timestamps are Unix seconds with fractions; `cwd` is the directory the dispatch ran in; `caller` is the dispatching CLI (`claude`, `codex`, `agy`, ...), or an empty string. The optional `session_id` is that CLI's session (`CODEX_THREAD_ID` for Codex), or an empty string.
 
   ```json
   {
-    "version": 1, "source": "example-runner", "pid": 4242, "caller": "codex", "cwd": "/abs/project",
+    "version": 1, "source": "example-runner", "pid": 4242, "caller": "codex",
+    "session_id": "01a2c62a-4d6c-7470-a827-f7cd27ed97ee", "cwd": "/abs/project",
     "started_at": 1798603615.8, "closed_at": null,
     "jobs": [{
       "id": "intro", "agent": "agy", "name": "Gemini", "title": "Rewrite intro", "state": "running",
@@ -50,8 +51,11 @@ A file contract between any tool that dispatches coding agents (the writer) and 
 
 - **States**: `queued`, `running`, and the finished states `success`, `failed`, `timeout`, `timeout_partial`, `cancelled`, which always carry `ended_at`. `action` is `null` or `{ kind, target }` with `kind` one of `read`, `search`, `edit`, `run`, `tool`, `think`, `reply` and a `target` that may be empty. The writer redacts and shortens `target` and `reason`.
 - **Project filter**: show a run only when its `cwd` equals, contains, or is inside the session directory (compared after resolving symlinks).
+- **Session filter**: hide a run whose `caller` is another CLI, or whose `session_id` is neither the displayed thread nor one of its subagents. A run that leaves either one empty is not hidden by it.
+  - `session_id` is compared only when the thread is certain: named by the host, `--thread` or `CODEX_HUD_THREAD_ID`, or matched by tmux pane. A session guessed from the directory hides no Codex run. Neither does a thread prefix that fits several sessions, nor a session with `32` or more recorded subagents, because later ones are not recorded.
+  - `codex-hud watch` applies no session filter. It lists the runs of every client in the project and ends each row with `from <client>`.
 - **Silence**: a running job is quiet at `90s` since `last_at` and shows `no activity` at `300s`. Both are hints and never imply failure.
 - **Lifetime**: finished results stay for `30s` after `closed_at`. When `closed_at` is `null` and `pid` is gone, unfinished jobs read `interrupted`, and the run disappears `10min` after its latest `last_at`.
 - **Untrusted input**: strip control characters and escape sequences and truncate by width. Skip a file silently when its `version` is unknown or any field is missing, mistyped, or out of range. Ignore unknown fields: new fields keep `version`, and only a changed meaning raises it.
 - **Read bounds**: each background refresh reads the `256` newest dispatches of any project, `<= 128 KiB` each, regular files only, refusing a symlinked file or progress directory. `resources/read` only recomputes elapsed time and silence from memory.
-- **Rows**: the `UiTree`, ANSI bar, and inspector overview show at most `3` job rows under every preset. The ANSI bar and inspector add a `… +N more` row. `bar --single-line` puts all jobs on its row, in at most half of it when any configured line has content. The `UiTree` keeps identity and usage, replaces the activity rows, and stays within `3` rows, because `codex-cli 0.180` draws only `3` provider rows at any terminal height and drops the rest silently. Jobs that do not fit one per row share a single row with each job's name, time, and status (with the failure reason when it fits), ending in `+N more` when needed. The tmux bar, Markdown snapshot, and `tools/call` summary omit jobs.
+- **Rows**: the `UiTree` and ANSI bar show at most `3` job rows under every preset, and the ANSI bar adds a `… +N more` row. The inspector overview scrolls and lists every job. `bar --single-line` puts all jobs on its row, in at most half of it when any configured line has content. The `UiTree` keeps identity and usage, replaces the activity rows, and stays within `3` rows, because `codex-cli 0.180` draws only `3` provider rows at any terminal height and drops the rest silently. Jobs that do not fit one per row share a single row with each job's name, time, and status (with the failure reason when it fits), ending in `+N more` when needed. The tmux bar, Markdown snapshot, and `tools/call` summary omit jobs.

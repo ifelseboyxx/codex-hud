@@ -37,7 +37,7 @@ function renderSectionLines(vm: SnapshotViewModel, tab: InspectorTab, width: num
 
   if (tab === 'overview' && vm.agentJobs.length > 0) {
     lines.push(`${p.bold}${p.white}Agent Progress (${vm.agentJobs.length})${p.reset}`);
-    lines.push(...renderAgentJobLines(vm.agentJobs, p, width - 3).map((row) => `  ${row}`));
+    lines.push(...renderAgentJobLines(vm.agentJobs, p, width - 3, vm.agentJobs.length).map((row) => `  ${row}`));
   }
 
   if (showTools) {

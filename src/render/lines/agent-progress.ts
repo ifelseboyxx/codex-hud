@@ -1,7 +1,7 @@
 import type { AgentJobPhase, ResolvedAgentJob } from '../../domain/agent-progress.ts';
 import { type AnsiPalette, truncateToWidth, visibleLen } from '../ansi.ts';
 
-const MAX_AGENT_JOB_ROWS = 3;
+export const MAX_AGENT_JOB_ROWS: number = 3;
 const MAX_SUMMARY_TITLE_COLS = 16;
 const MAX_SUMMARY_REASON_COLS = 24;
 const MAX_TITLE_COLS = 40;
@@ -66,6 +66,7 @@ interface RowFields {
   steps: string;
   status: string;
   reason: string;
+  dispatcher: string;
 }
 
 /** Least important first. A field shortens to no less than `minCols`; without one it is dropped whole. */
@@ -74,6 +75,7 @@ const SHRINK_ORDER: ReadonlyArray<{ readonly key: keyof RowFields; readonly minC
   { key: 'action', minCols: 8 },
   { key: 'reason', minCols: 8 },
   { key: 'title', minCols: 4 },
+  { key: 'dispatcher' },
   { key: 'status' },
   { key: 'name', minCols: 1 },
 ];
@@ -91,6 +93,7 @@ function composeRow(fields: RowFields, clock: string, look: PhaseLook): AgentRow
     const reason = fields.reason.length > 0 ? `: ${fields.reason}` : '';
     spans.push({ text: ` · ${fields.status}${reason}`, color: look.statusColor ?? look.color });
   }
+  if (fields.dispatcher.length > 0) spans.push({ text: ` · ${fields.dispatcher}`, color: 'gray' });
   return spans;
 }
 
@@ -109,6 +112,7 @@ function buildJobRow(job: ResolvedAgentJob, budgetCols: number): AgentRowSpan[] 
     steps: isLive && job.steps > 0 ? `${job.steps} ${job.steps === 1 ? 'step' : 'steps'}` : '',
     status: look.status(job),
     reason: shownReason(job),
+    dispatcher: job.dispatcher.length > 0 ? `from ${job.dispatcher}` : '',
   };
   let spans = composeRow(fields, clock, look);
   for (const { key, minCols } of SHRINK_ORDER) {
@@ -128,7 +132,8 @@ function buildSummaryRow(jobs: readonly ResolvedAgentJob[], budgetCols: number):
       const look = PHASE_LOOKS[job.phase];
       const title = hasTitles ? truncateToWidth(job.title, MAX_SUMMARY_TITLE_COLS) : '';
       const reason = hasReasons ? truncateToWidth(shownReason(job), MAX_SUMMARY_REASON_COLS) : '';
-      const fields: RowFields = { name: job.name, title, action: '', steps: '', status: look.status(job), reason };
+      const status = look.status(job);
+      const fields: RowFields = { name: job.name, title, action: '', steps: '', status, reason, dispatcher: '' };
       const row = composeRow(fields, formatClock(job.elapsedSec), look);
       return idx > 0 ? [{ text: ' │ ', color: 'gray' }, ...row] : row;
     });
@@ -176,8 +181,9 @@ export function renderAgentJobLines(
   jobs: readonly ResolvedAgentJob[],
   palette: AnsiPalette,
   budgetCols: number,
+  maxRows: number,
 ): string[] {
-  const rows = jobs.slice(0, MAX_AGENT_JOB_ROWS).map((job) => buildJobRow(job, budgetCols));
+  const rows = jobs.slice(0, maxRows).map((job) => buildJobRow(job, budgetCols));
   const hidden = jobs.length - rows.length;
   if (hidden > 0) rows.push([{ text: `… +${hidden} more`, color: 'gray' }]);
   return rows.map((row) => paintRow(row, palette));

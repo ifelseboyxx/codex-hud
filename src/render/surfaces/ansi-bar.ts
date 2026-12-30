@@ -3,7 +3,7 @@ import type { SnapshotViewModel } from '../../domain/view-model.ts';
 import { getAnsiPalette, truncateToWidth, visibleLen } from '../ansi.ts';
 import { formatOsc8Overflow } from '../file-link.ts';
 import { renderActivityLines } from '../lines/activity.ts';
-import { renderAgentJobLines, renderAgentJobSummary } from '../lines/agent-progress.ts';
+import { MAX_AGENT_JOB_ROWS, renderAgentJobLines, renderAgentJobSummary } from '../lines/agent-progress.ts';
 import { renderAgentsLine } from '../lines/agents.ts';
 import { renderIdentityLines } from '../lines/identity.ts';
 import { renderMcpsLine } from '../lines/mcps.ts';
@@ -69,5 +69,5 @@ export function renderAnsiBar(vm: SnapshotViewModel, options: AnsiBarRenderOptio
     const frame = truncateToWidth(lines.join(separator), frameBudget);
     return [frame, jobs].filter((part) => part.length > 0).join(separator);
   }
-  return [...lines, ...renderAgentJobLines(vm.agentJobs, palette, budget)].join('\n');
+  return [...lines, ...renderAgentJobLines(vm.agentJobs, palette, budget, MAX_AGENT_JOB_ROWS)].join('\n');
 }

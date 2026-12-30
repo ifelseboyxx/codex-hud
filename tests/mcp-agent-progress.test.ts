@@ -21,6 +21,8 @@ interface Footer {
   /** Polls as Codex does, `atSec` seconds after the fixture's now, and returns the raw UiTree JSON. */
   readonly poll: (atSec?: number) => string;
   readonly rows: (atSec?: number) => string[];
+  /** Switches the footer to another thread, or to a host that names none. */
+  readonly switchThread: (threadId: string | undefined) => void;
   /** Polls until the background refresh has loaded what `isReady` waits for. */
   readonly settle: (isReady: (rows: string[]) => boolean) => Promise<void>;
 }
@@ -33,21 +35,25 @@ async function withFooter(
   let nowMs = NOW_SEC * 1000;
   const ctx = box.createContext({ stdout: { write: () => true }, nowMs: () => nowMs });
   const server = createMcpStatuslineServer(ctx, { enrichmentIntervalMs: 200 });
-  const meta = {
+  let threadId: string | undefined = 'thread-agent-progress';
+  const buildMeta = (): Record<string, unknown> => ({
     [STATUSLINE_META_KEY]: {
       app: { cli_version: cliVersion },
       account: {},
       thread: {
-        id: 'thread-agent-progress',
+        id: threadId,
         model: { display_name: 'gpt-5.3-codex' },
         workspace: { cwd: box.project },
         usage: { context: { used_tokens: 95_000, context_window_size: 475_000 } },
       },
     },
+  });
+  const switchThread = (next: string | undefined): void => {
+    threadId = next;
   };
   const poll = (atSec = 0): string => {
     nowMs = (NOW_SEC + atSec) * 1000;
-    const res = server.handleRpcMethod('resources/read', { uri: STATUSLINE_RESOURCE_URI, _meta: meta }) as {
+    const res = server.handleRpcMethod('resources/read', { uri: STATUSLINE_RESOURCE_URI, _meta: buildMeta() }) as {
       contents: Array<{ text: string }>;
     };
     const raw = res.contents[0]?.text ?? 'null';
@@ -63,7 +69,7 @@ async function withFooter(
     }
   };
   try {
-    await body({ poll, rows, settle });
+    await body({ poll, rows, switchThread, settle });
   } finally {
     server.close();
     await server.closed;
@@ -106,6 +112,25 @@ void describe('Agent Progress v1 rows in the native Codex footer', () => {
           '◐ Gemini Gemini task 03:44 · run pnpm test · 17 steps · 6s ago',
           '◌ Gemini Gemini task 05:08 · run pnpm test · 17 steps · quiet 1m30s',
         ]);
+      });
+    });
+  });
+
+  void it('follows the thread the host shows', async () => {
+    await withAgentProgressSandbox(async (box) => {
+      box.writeThread('t-elsewhere', [], `${box.project}-other`);
+      box.writeRun([runningJob('First', 60, 5)], { session_id: 't-1' });
+      box.writeRun([runningJob('Second', 60, 6)], { session_id: 't-2' });
+      await withFooter(box, '0.174.0', async (footer) => {
+        const jobRow = async (next: string | undefined): Promise<string> => {
+          footer.switchThread(next);
+          await footer.settle((rows) => rows.length > 2);
+          return footer.rows().slice(2).join('\n');
+        };
+        assert.match(await jobRow('t-1'), /^◐ First [^│]*$/);
+        assert.match(await jobRow('t-2'), /^◐ Second [^│]*$/);
+        assert.match(await jobRow('t-1'), /^◐ First [^│]*$/);
+        assert.match(await jobRow(undefined), /^◐ First .* │ ◐ Second /);
       });
     });
   });

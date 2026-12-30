@@ -64,7 +64,7 @@ Agents: ◐ security_audit:reviewer (gpt-5.3-codex) | ✓ test_runner:verifier (
 
 ### 外派任务
 
-别的工具为同一项目外派编码 Agent，并写出 [Agent Progress v1](docs/host-contracts.md#5-agent-progress-v1-dispatched-agent-jobs) 进度文件时，`codex-hud` 会实时显示其中最多 3 个任务，所有预设都生效，无需配置。原生底栏用它替换活动行，任务有多个时合成一行，`codex-hud bar` 与 `codex-hud watch` 则追加显示。派发结束 30 秒后自动消失。
+当前 Codex 会话通过工具外派编码 Agent，该工具写出 [Agent Progress v1](docs/host-contracts.md#5-agent-progress-v1-dispatched-agent-jobs) 进度文件时，`codex-hud` 会实时显示其中最多 3 个任务，所有预设都生效，无需配置。原生底栏用它替换活动行，任务有多个时合成一行，`codex-hud bar` 则追加显示。其他客户端或其他 Codex 窗口派出的不显示。`codex-hud bar` 要靠 `--thread`、`CODEX_HUD_THREAD_ID` 或 tmux 窗格认出会话，认不出时列出本项目所有 Codex 任务。`codex-hud watch` 列出所有客户端派出的任务，并标明由谁派出。派发结束 30 秒后自动消失。
 
 ```text
 ◐ Gemini Rewrite intro 03:42 · run pnpm test · 17 steps · 4s ago

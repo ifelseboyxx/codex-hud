@@ -24,7 +24,7 @@ const MAX_ROLLOUT_LINE_BYTES = 256 * 1024;
 const MAX_RETAINED_TOOLS = 64;
 const MAX_RETAINED_MCPS = 64;
 const MAX_RETAINED_SKILLS = 64;
-const MAX_RETAINED_AGENTS = 32;
+export const MAX_RETAINED_AGENTS: number = 32;
 const MAX_LOADED_CATALOG = 64;
 
 const COLLAB_TOOL_NAMES: ReadonlySet<string> = new Set([

@@ -64,7 +64,7 @@ Agents: ◐ security_audit:reviewer (gpt-5.3-codex) | ✓ test_runner:verifier (
 
 ### Dispatched agents
 
-When a tool dispatches coding agents for the same project and writes [Agent Progress v1](docs/host-contracts.md#5-agent-progress-v1-dispatched-agent-jobs) files, `codex-hud` shows up to 3 of them live, under every preset and with nothing to configure. The native footer shows them in place of the activity row, on one shared row when there are several, and `codex-hud bar` and `codex-hud watch` add them. They disappear 30 seconds after the dispatch finishes.
+When your Codex session starts a tool that dispatches coding agents and writes [Agent Progress v1](docs/host-contracts.md#5-agent-progress-v1-dispatched-agent-jobs) files, `codex-hud` shows up to 3 of them live, under every preset and with nothing to configure. The native footer shows them in place of the activity row, on one shared row when there are several, and `codex-hud bar` adds them. Runs started by another client or another Codex window stay out. `codex-hud bar` can tell windows apart only when it knows the thread, from `--thread`, `CODEX_HUD_THREAD_ID` or the tmux pane, and otherwise lists every Codex run of the project. `codex-hud watch` lists the runs of all clients and names who started each one. The rows disappear 30 seconds after the dispatch finishes.
 
 ```text
 ◐ Gemini Rewrite intro 03:42 · run pnpm test · 17 steps · 4s ago

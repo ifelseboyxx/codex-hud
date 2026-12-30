@@ -1,4 +1,4 @@
-import { isFiniteNum, isPlainObject } from './guards.ts';
+import { isFiniteNum, isPlainObject, nonEmptyStr } from './guards.ts';
 import { truncatePlainChars } from './text.ts';
 
 const SUPPORTED_VERSION = 1;
@@ -18,6 +18,17 @@ const ACTION_LABELS: ReadonlyMap<string, string> = new Map([
   ['tool', 'use'],
   ['think', 'thinking'],
   ['reply', 'replying'],
+]);
+const CLIENT_NAMES: ReadonlyMap<string, string> = new Map([
+  ['agy', 'Gemini'],
+  ['claude', 'Claude'],
+  ['codebuddy', 'CodeBuddy'],
+  ['codex', 'Codex'],
+  ['grok', 'Grok'],
+  ['kimi', 'Kimi'],
+  ['mcode', 'MiniMax'],
+  ['opencode', 'OpenCode'],
+  ['traecli', 'TRAE'],
 ]);
 const LONE_SURROGATE_RE = /\p{Surrogate}/gu;
 
@@ -49,15 +60,21 @@ export interface RawAgentRun {
   readonly closedAtMs: number | null;
   readonly jobs: readonly RawAgentJob[];
   readonly isDispatcherAlive: boolean;
+  /** Client to name on the rows; empty when unknown, or when every row belongs to the displayed session. */
+  readonly dispatcher?: string;
 }
 
-export interface ParsedAgentProgressFile extends Omit<RawAgentRun, 'isDispatcherAlive'> {
+export interface ParsedAgentProgressFile extends Omit<RawAgentRun, 'isDispatcherAlive' | 'dispatcher'> {
   readonly pid: number;
+  /** Dispatching client, or an empty string when the writer could not tell. */
+  readonly caller: string;
+  readonly sessionId: string | undefined;
   readonly cwd: string;
 }
 
 export interface ResolvedAgentJob extends Pick<RawAgentJob, 'name' | 'title' | 'action' | 'steps' | 'reason'> {
   readonly phase: AgentJobPhase;
+  readonly dispatcher: string;
   readonly elapsedSec: number;
   readonly silentSec: number;
 }
@@ -69,6 +86,10 @@ function parseUnixSecToMs(raw: unknown): number | null {
 function cleanText(raw: string, maxChars: number): string {
   // JSON.stringify escapes a lone surrogate, and Codex's strict JSON decoder then rejects the whole UiTree.
   return truncatePlainChars(raw.replace(LONE_SURROGATE_RE, '\uFFFD'), maxChars);
+}
+
+export function clientName(caller: string): string {
+  return CLIENT_NAMES.get(caller) ?? cleanText(caller, MAX_NAME_CHARS);
 }
 
 function parseAction(raw: unknown): string | null {
@@ -115,9 +136,10 @@ function parseJob(raw: unknown): RawAgentJob | null {
 /** Parses one Agent Progress v1 file (docs/host-contracts.md §5); any missing or mistyped field rejects it whole. */
 export function parseAgentProgressFile(raw: unknown): ParsedAgentProgressFile | null {
   if (!isPlainObject(raw) || raw.version !== SUPPORTED_VERSION) return null;
-  const { source, pid, caller, cwd } = raw;
+  const { source, pid, caller, session_id: sessionId, cwd } = raw;
   if (typeof source !== 'string' || typeof caller !== 'string' || typeof cwd !== 'string') return null;
   if (typeof pid !== 'number' || !Number.isInteger(pid) || pid < 1 || pid > MAX_PID) return null;
+  if (sessionId !== undefined && typeof sessionId !== 'string') return null;
   if (cwd.includes('\0')) return null;
   const closedAtMs = parseUnixSecToMs(raw.closed_at);
   if (parseUnixSecToMs(raw.started_at) === null || (closedAtMs === null && raw.closed_at !== null)) return null;
@@ -129,7 +151,7 @@ export function parseAgentProgressFile(raw: unknown): ParsedAgentProgressFile | 
     if (job === null) return null;
     jobs.push(job);
   }
-  return { pid, cwd, closedAtMs, jobs };
+  return { pid, caller, sessionId: nonEmptyStr(sessionId), cwd, closedAtMs, jobs };
 }
 
 function isRunVisible(run: RawAgentRun, nowMs: number): boolean {
@@ -160,13 +182,15 @@ function wholeSec(ms: number): number {
 export function resolveAgentJobs(runs: readonly RawAgentRun[], nowMs: number): ResolvedAgentJob[] {
   return runs
     .filter((run) => isRunVisible(run, nowMs))
-    .flatMap((run) => run.jobs.map((job) => ({ job, phase: resolvePhase(job, run, nowMs) })))
+    .flatMap((run) =>
+      run.jobs.map((job) => ({ job, dispatcher: run.dispatcher ?? '', phase: resolvePhase(job, run, nowMs) })),
+    )
     .sort(
       (a, b) =>
         phaseRank(a.phase) - phaseRank(b.phase) ||
         (b.job.endedAtMs ?? b.job.lastAtMs) - (a.job.endedAtMs ?? a.job.lastAtMs),
     )
-    .map(({ job, phase }) => {
+    .map(({ job, dispatcher, phase }) => {
       const endMs = job.endedAtMs ?? (phase === 'interrupted' ? job.lastAtMs : nowMs);
       return {
         name: job.name,
@@ -175,6 +199,7 @@ export function resolveAgentJobs(runs: readonly RawAgentRun[], nowMs: number): R
         steps: job.steps,
         reason: job.reason,
         phase,
+        dispatcher,
         elapsedSec: wholeSec(endMs - job.startedAtMs),
         silentSec: wholeSec(nowMs - job.lastAtMs),
       };
